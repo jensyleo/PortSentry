@@ -1,0 +1,64 @@
+name: PortSentry
+options:
+  bundleIdPrefix: com.jensyleo
+  deploymentTarget:
+    macOS: "26.0"
+  createIntermediateGroups: true
+  minimumXcodeGenVersion: "2.40.0"
+
+packages:
+  PortSentryCore:
+    path: PortSentryCore
+  SignalCore:
+    url: https://github.com/jensyleo/SignalCore.git
+    from: 1.0.0
+
+targets:
+  PortSentry:
+    type: application
+    platform: macOS
+    sources:
+      - path: App/Sources
+      - path: App/Resources
+    dependencies:
+      - package: PortSentryCore
+        product: PortSentryCore
+      - package: SignalCore
+        product: SignalCore
+    postBuildScripts:
+      - name: Embed portsentryd daemon
+        basedOnDependencyAnalysis: false
+        script: |
+          set -e
+          # Build the privileged daemon (release) and embed it in the app bundle
+          # so the in-app installer can deploy it without needing the source tree.
+          cd "$SRCROOT/PortSentryCore"
+          swift build -c release --product portsentryd
+          RES="$BUILT_PRODUCTS_DIR/$CONTENTS_FOLDER_PATH/Resources"
+          mkdir -p "$RES"
+          cp -f ".build/release/portsentryd" "$RES/portsentryd"
+    scheme:
+      buildImplicitDependencies: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.jensyleo.portsentry
+        PRODUCT_NAME: PortSentry
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "6.0"
+        MACOSX_DEPLOYMENT_TARGET: "26.0"
+        GENERATE_INFOPLIST_FILE: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # Not sandboxed: the app talks to the capture daemon over a Unix socket
+        # (and the daemon reads /dev/bpf). Distributed outside the Mac App Store.
+        ENABLE_APP_SANDBOX: NO
+        ENABLE_HARDENED_RUNTIME: NO
+        # Ad-hoc signing for local development.
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+        DEVELOPMENT_TEAM: ""
+        INFOPLIST_KEY_LSApplicationCategoryType: "public.app-category.developer-tools"
+        INFOPLIST_KEY_NSHumanReadableCopyright: "Copyright (C) 2026 Jensy Leonardo Martínez Cruz — GNU GPL v3.0"
+        # Agent app: the AppDelegate switches the activation policy at runtime so
+        # the icon can live in the Dock, the menu bar, or both.
+        INFOPLIST_KEY_LSUIElement: YES

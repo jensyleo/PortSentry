@@ -1,0 +1,29 @@
+# Xcode / build
+build/
+DerivedData/
+*.xcodeproj
+!project.yml
+*.xcworkspace
+xcuserdata/
+*.xcuserstate
+
+# SwiftPM
+.build/
+.swiftpm/
+
+# macOS
+.DS_Store
+
+# Firma / secretos locales
+*.provisionprofile
+ExportOptions.plist
+
+# Copias para revisión antes de publicar (no se sube)
+Publicar GitHub/
+
+# Internal / not published
+PENDING.md
+NOTICE.md
+Publicar GitHub/
+dist/
+Screenshots/*.tmp

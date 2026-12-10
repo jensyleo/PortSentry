@@ -1,0 +1,443 @@
+import Foundation
+import AppKit
+import Observation
+import OSLog
+import UserNotifications
+import PortSentryCore
+
+/// Where the app icon is shown.
+enum IconMode: String, CaseIterable, Sendable {
+    case dock
+    case menuBar
+    case both
+    case noIcon
+
+    var label: String {
+        switch self {
+        case .dock:    return "Dock only"
+        case .menuBar: return "Menu bar only"
+        case .both:    return "Dock and menu bar"
+        case .noIcon:  return "No icon"
+        }
+    }
+
+    /// True when there is no persistent icon (no Dock), so closing the window
+    /// must retreat the app to the background.
+    var retreatsOnClose: Bool { self == .menuBar || self == .noIcon }
+}
+
+/// Observable app model. Lives on the `@MainActor`: it is the single boundary
+/// where capture state becomes UI state.
+@MainActor
+@Observable
+final class AppModel {
+
+    private let logger = Logger(subsystem: "com.jensyleo.portsentry", category: "app")
+
+    // UI state
+    private(set) var events: [IncomingEvent] = []
+    private(set) var isRunning = false
+    /// Capture error message (e.g. missing privileges for /dev/bpf).
+    private(set) var captureError: String?
+
+    // Helper installation state
+    private(set) var helperBusy = false
+    private(set) var helperMessage: String?
+    /// Observed so the UI updates immediately when the helper is (un)installed.
+    private(set) var helperInstalled = false
+    /// Installed daemon differs from the one bundled with this app build.
+    private(set) var helperOutdated = false
+
+    /// Re-reads helper install/outdated state (call on appear / after changes).
+    func refreshHelperInstalled() {
+        helperInstalled = HelperInstaller.isInstalled
+        helperOutdated = HelperInstaller.isOutdated
+    }
+    var config: MonitorConfiguration {
+        didSet { persistConfig(); Task { await service?.update(config: config) } }
+    }
+
+    // Table filters
+    var searchText: String = ""
+    var minimumSeverity: Severity = .info
+
+    /// Icon visibility (Dock / menu bar / both). Applied by the AppDelegate.
+    var iconMode: IconMode {
+        didSet {
+            UserDefaults.standard.set(iconMode.rawValue, forKey: AppModel.iconModeKey)
+            iconModeChanged?(iconMode)
+        }
+    }
+    /// Notification body fields (order + enabled). Persisted.
+    var notificationFields: [NotificationFieldSetting] {
+        didSet { persistNotificationFields() }
+    }
+
+    /// How alerts are presented (self-drawn banner or macOS notification).
+    var alertStyle: AlertStyle {
+        didSet { UserDefaults.standard.set(alertStyle.rawValue, forKey: AppModel.alertStyleKey) }
+    }
+    /// SignalCore-backed banner channel (appearance, themes, quiet hours).
+    let alerts = AlertCenter()
+
+    /// Set by the AppDelegate to react to icon-mode changes at runtime.
+    @ObservationIgnored var iconModeChanged: ((IconMode) -> Void)?
+    /// Bridge to SwiftUI's openWindow, set by ContentView; lets the AppDelegate
+    /// reopen the single main window after it was closed.
+    @ObservationIgnored var openMainWindow: (() -> Void)?
+    /// Bridge to SwiftUI's openSettings, so the menu-bar item can open Settings
+    /// even when the app is in the background (no key window).
+    @ObservationIgnored var openSettingsWindow: (() -> Void)?
+    /// Bridge to SwiftUI's openWindow(id:) for the Help and About windows.
+    @ObservationIgnored var openAuxiliaryWindow: ((String) -> Void)?
+
+    private var service: MonitorService?
+    private var store: EventStore?
+    private var consumeTask: Task<Void, Never>?
+
+    /// Max in-memory events for the table (the full history lives in SQLite).
+    private let maxInMemory = 1000
+
+    init() {
+        self.config = AppModel.loadConfig() ?? .default
+        let stored = UserDefaults.standard.string(forKey: AppModel.iconModeKey)
+        self.iconMode = stored.flatMap(IconMode.init(rawValue:)) ?? .menuBar
+        self.notificationFields = AppModel.loadNotificationFields()
+        let style = UserDefaults.standard.string(forKey: AppModel.alertStyleKey)
+        self.alertStyle = style.flatMap(AlertStyle.init(rawValue:)) ?? .banner
+    }
+
+    private static let alertStyleKey = "PortSentry.alertStyle"
+
+    private static let iconModeKey = "PortSentry.iconMode"
+    // v2: fields split into Source/Destination IP and port.
+    private static let notificationFieldsKey = "PortSentry.notificationFields.v2"
+
+    func resetNotificationFields() {
+        notificationFields = NotificationSettings.defaultFields
+    }
+
+    private func persistNotificationFields() {
+        guard let data = try? JSONEncoder().encode(notificationFields) else { return }
+        UserDefaults.standard.set(data, forKey: AppModel.notificationFieldsKey)
+    }
+
+    private static func loadNotificationFields() -> [NotificationFieldSetting] {
+        guard let data = UserDefaults.standard.data(forKey: notificationFieldsKey),
+              let saved = try? JSONDecoder().decode([NotificationFieldSetting].self, from: data)
+        else { return NotificationSettings.defaultFields }
+        return NotificationSettings.normalized(saved)
+    }
+
+    var filteredEvents: [IncomingEvent] {
+        events.filter { event in
+            guard event.severity >= minimumSeverity else { return false }
+            guard !searchText.isEmpty else { return true }
+            let q = searchText.lowercased()
+            return event.srcIP.lowercased().contains(q)
+                || String(event.dstPort).contains(q)
+                || event.action.rawValue.lowercased().contains(q)
+        }
+    }
+
+    // MARK: - Lifecycle
+
+    func bootstrap() async {
+        refreshHelperInstalled()
+        await requestNotificationPermission()
+        do {
+            let store = try EventStore()
+            self.store = store
+            self.events = (try? await store.recent(limit: maxInMemory)) ?? []
+            self.service = MonitorService(config: config, store: store)
+        } catch {
+            logger.error("Could not initialize the store: \(error.localizedDescription)")
+        }
+    }
+
+    func start() {
+        guard let service, !isRunning else { return }
+        isRunning = true
+        captureError = nil
+        consumeTask = Task { [weak self] in
+            let stream = await service.start()
+            for await event in stream {
+                self?.ingest(event)
+            }
+            // Stream ended. If we didn't stop it ourselves, the helper
+            // connection dropped (daemon stopped / helper uninstalled).
+            self?.onStreamEnded()
+        }
+    }
+
+    /// Called when the event stream ends. If the user didn't stop monitoring,
+    /// the helper connection was lost — reflect that in the UI.
+    private func onStreamEnded() {
+        guard isRunning else { return }   // a user-initiated stop already handled it
+        isRunning = false
+        refreshHelperInstalled()
+        captureError = helperInstalled ? "The capture helper is not running." : nil
+    }
+
+    func stop() {
+        guard isRunning else { return }
+        isRunning = false
+        consumeTask?.cancel()
+        consumeTask = nil
+        Task { await service?.stop() }
+    }
+
+    func toggle() { isRunning ? stop() : start() }
+
+    // MARK: - Helper install (GUI)
+
+    func installHelper() {
+        guard !helperBusy else { return }
+        helperBusy = true
+        helperMessage = nil
+        Task {
+            do {
+                try await HelperInstaller.install()
+                // Verify the daemon actually landed and came up.
+                try? await Task.sleep(for: .milliseconds(900))
+                refreshHelperInstalled()
+                if helperInstalled {
+                    helperMessage = "Helper ready."
+                    captureError = nil
+                    helperBusy = false
+                    presentAlert("Capture helper ready",
+                                 "Port Sentry can now capture inbound connections.")
+                    // Reconnect cleanly (also picks up a freshly updated daemon).
+                    stop()
+                    start()
+                } else {
+                    helperBusy = false
+                    let message = "The install command ran but the daemon was not found afterwards. "
+                        + "Check /var/log/portsentryd.log."
+                    helperMessage = message
+                    presentAlert("Installation may have failed", message)
+                }
+            } catch let error as HelperInstaller.HelperError {
+                helperBusy = false
+                helperMessage = error.errorDescription
+                if case .cancelled = error { return }   // user cancelled: no alert
+                presentAlert("Helper installation failed", error.errorDescription ?? "Unknown error.")
+            } catch {
+                helperBusy = false
+                helperMessage = error.localizedDescription
+                presentAlert("Helper installation failed", error.localizedDescription)
+            }
+        }
+    }
+
+    func uninstallHelper() {
+        guard !helperBusy else { return }
+        helperBusy = true
+        helperMessage = nil
+        Task {
+            do {
+                stop()
+                try await HelperInstaller.uninstall()
+                refreshHelperInstalled()
+                helperMessage = "Helper uninstalled."
+                presentAlert("Capture helper removed", "The capture daemon has been uninstalled.")
+            } catch let error as HelperInstaller.HelperError {
+                helperMessage = error.errorDescription
+                if case .cancelled = error {} else {
+                    presentAlert("Uninstall failed", error.errorDescription ?? "Unknown error.")
+                }
+            } catch {
+                helperMessage = error.localizedDescription
+                presentAlert("Uninstall failed", error.localizedDescription)
+            }
+            helperBusy = false
+        }
+    }
+
+    private func presentAlert(_ title: String, _ message: String) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = message
+        alert.addButton(withTitle: "OK")
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
+    }
+
+    func clearHistory() {
+        events.removeAll()
+        Task { try? await store?.deleteAll() }
+    }
+
+    // MARK: - Export
+
+    func exportCSV() -> String { EventExporter.csv(events) }
+    func exportJSON() -> Data? { try? EventExporter.json(events) }
+
+    // MARK: - Ingest
+
+    private func ingest(_ event: IncomingEvent) {
+        events.insert(event, at: 0)
+        if events.count > maxInMemory { events.removeLast(events.count - maxInMemory) }
+        maybeNotify(event)
+    }
+
+    // MARK: - Notifications
+
+    private func requestNotificationPermission() async {
+        let center = UNUserNotificationCenter.current()
+        _ = try? await center.requestAuthorization(options: [.alert, .sound])
+    }
+
+    /// Decides which events also raise a notification (rules + repeat cooldown
+    /// + burst guard). Every event is recorded regardless.
+    private var gate = NotificationGate()
+
+    private func maybeNotify(_ event: IncomingEvent) {
+        guard config.notificationsEnabled else { return }
+        let decision = gate.evaluate(event, rules: config.notificationRules)
+        guard decision.shouldNotify else { return }
+
+        var notes: [String] = []
+        if decision.repeatsHeldBack > 0 {
+            notes.append("+\(decision.repeatsHeldBack) repeat\(decision.repeatsHeldBack == 1 ? "" : "s") of this connection")
+        }
+        if decision.othersHeldBack > 0 {
+            notes.append("+\(decision.othersHeldBack) other attempt\(decision.othersHeldBack == 1 ? "" : "s") not notified (see table)")
+        }
+        present(event, notes: notes)
+    }
+
+    /// Presents an alert in the chosen style (no cooldown — callers apply it).
+    private func present(_ event: IncomingEvent, notes: [String] = []) {
+        switch alertStyle {
+        case .banner:
+            let title = "\(title(for: event)) · \(subtitle(for: event))"
+            let subject = "\(event.srcIP)|\(event.dstPort)|\(event.proto.rawValue)"
+            alerts.show(title: title, body: (bodyLines(for: event) + notes).joined(separator: "\n"), subject: subject, severity: event.severity)
+        case .system:
+            presentSystem(event, notes: notes)
+        }
+    }
+
+    /// Sends a synthetic inbound event through the real presentation path so
+    /// the chosen style/appearance can be previewed (never stored).
+    func sendTestNotification() {
+        present(IncomingEvent(
+            srcIP: "203.0.113.45", srcPort: 51724, dstIP: "192.168.1.20", dstPort: 22,
+            proto: .tcp, action: .attempt, severity: .info, source: .packetCapture,
+            service: "SSH", hostname: "scanner.example.net", processName: "sshd",
+            pid: 412, user: "root", ipCategory: "Public"
+        ))
+    }
+
+    private func presentSystem(_ event: IncomingEvent, notes: [String] = []) {
+        let content = UNMutableNotificationContent()
+        content.title = title(for: event)
+        content.subtitle = subtitle(for: event)
+        content.body = (bodyLines(for: event) + notes).joined(separator: "\n")
+        if config.soundEnabled { content.sound = .default }
+
+        let identifier = event.id.uuidString
+        let request = UNNotificationRequest(
+            identifier: identifier,
+            content: content,
+            trigger: nil
+        )
+        UNUserNotificationCenter.current().add(request)
+
+        // Auto-dismiss after 5 s if the user doesn't interact with it (removes it
+        // from Notification Center; interacting already removes it beforehand).
+        Task {
+            try? await Task.sleep(for: .seconds(5))
+            UNUserNotificationCenter.current()
+                .removeDeliveredNotifications(withIdentifiers: [identifier])
+        }
+    }
+
+    // Title: just "Inbound TCP/UDP/ICMP".
+    private func title(for event: IncomingEvent) -> String {
+        "Inbound \(event.proto.rawValue)"
+    }
+
+    // Subtitle: destination service + port ("SSH (22)", else "Port 22"); for
+    // ICMP (no port) the ICMP type.
+    private func subtitle(for event: IncomingEvent) -> String {
+        if event.proto == .icmp {
+            return event.detail ?? "ICMP"
+        }
+        if let service = event.service {
+            return "\(service) (\(event.dstPort))"
+        }
+        return "Port \(event.dstPort)"
+    }
+
+    /// Notification body built from the user's field configuration (order +
+    /// enabled), one line per field. Redundant/empty fields are skipped.
+    private func bodyLines(for event: IncomingEvent) -> [String] {
+        var lines: [String] = []
+        for setting in notificationFields where setting.enabled {
+            if let line = line(for: setting.field, event: event) {
+                lines.append(line)
+            }
+        }
+        if let detail = event.detail { lines.append(detail) }
+        return lines
+    }
+
+    /// Returns the "Label: value" line for a field, or nil to skip it (empty or
+    /// redundant — e.g. Host equal to the source IP, or ports for ICMP).
+    private func line(for field: NotificationField, event: IncomingEvent) -> String? {
+        switch field {
+        case .time:
+            return "Time: \(event.timestamp.formatted(date: .omitted, time: .standard))"
+        case .direction:
+            return "Direction: \(event.direction.rawValue)"
+        case .proto:
+            return "Protocol: \(event.proto.rawValue)"
+        case .sourceIP:
+            return "Source IP: \(event.srcIP)"
+        case .sourcePort:
+            guard event.proto != .icmp, event.srcPort != 0 else { return nil }
+            return "Source port: \(event.srcPort)"
+        case .destinationIP:
+            return "Destination IP: \(event.dstIP)"
+        case .destinationPort:
+            guard event.proto != .icmp, event.dstPort != 0 else { return nil }
+            return "Destination port: \(event.dstPort)"
+        case .host:
+            // Hide when there is no reverse-DNS name (equals the source IP).
+            guard let host = event.hostname, host != event.srcIP else { return nil }
+            return "Host: \(host)"
+        case .origin:
+            guard let category = event.ipCategory else { return nil }
+            return "Origin: \(category)"
+        case .service:
+            guard let service = event.service else { return nil }
+            return "Service: \(service)"
+        case .process:
+            guard let name = event.processName else { return nil }
+            var proc = "Process: \(name)"
+            if let pid = event.pid { proc += " (pid \(pid))" }
+            if let user = event.user { proc += " · \(user)" }
+            return proc
+        case .state:
+            return "State: \(event.action.rawValue)"
+        case .action:
+            return "Action: \(event.decision.rawValue)"
+        }
+    }
+
+    // MARK: - Config persistence
+
+    private static let configKey = "PortSentry.config"
+
+    private func persistConfig() {
+        guard let data = try? JSONEncoder().encode(config) else { return }
+        UserDefaults.standard.set(data, forKey: AppModel.configKey)
+    }
+
+    private static func loadConfig() -> MonitorConfiguration? {
+        guard let data = UserDefaults.standard.data(forKey: configKey) else { return nil }
+        return try? JSONDecoder().decode(MonitorConfiguration.self, from: data)
+    }
+}

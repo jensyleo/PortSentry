@@ -1,0 +1,249 @@
+import Foundation
+import Darwin
+
+/// Link-layer type of the captured packet.
+public enum LinkLayer: Sendable {
+    case ethernet   // DLT_EN10MB: 14-byte Ethernet header
+    case null       // DLT_NULL: 4 bytes with the address family
+    case raw        // DLT_RAW: the packet starts directly at the IP header
+}
+
+/// Converts a raw packet (link layer + IP + TCP/UDP) into an `IncomingEvent`.
+/// It is **pure and stateless**: it never touches `/dev/bpf`, so it can be
+/// tested with hand-crafted bytes.
+///
+/// Source vs destination are taken **as they appear in the packet**, which for
+/// inbound traffic means: `src` = the remote/external host that sent the packet
+/// (its port is usually the remote ephemeral port), and `dst` = this machine
+/// (its port is the one being targeted here — e.g. 22 for an inbound SSH SYN).
+/// The service name is therefore derived from the destination port.
+/// Caveat: inbound UDP also includes *replies* to this machine's own outbound
+/// traffic (DNS/QUIC responses), where the destination port is a local ephemeral
+/// port and the well-known service is on the source port — distinguishing those
+/// from genuine inbound requests needs connection-state tracking (future phase).
+///
+/// It only produces events for:
+///  - TCP with SYN set and ACK clear  → inbound connection attempt.
+///  - UDP (any datagram)              → inbound attempt/activity.
+///  - ICMP (v4/v6)                    → inbound ICMP activity (no ports).
+public struct PacketParser: Sendable {
+
+    /// Local IPs of the machine, used to drop traffic originated by ourselves.
+    public let localIPs: Set<String>
+
+    /// IP protocol numbers to report. **Phase 1 is TCP-only** (`[6]`); UDP (17)
+    /// and ICMP (1 / 58) are parked for a later phase (see PENDING). The UDP/ICMP
+    /// parsing below is kept and unit-tested so it can be re-enabled by passing
+    /// `allProtocols`.
+    public let reportedProtocols: Set<UInt8>
+
+    /// TCP + UDP + ICMPv4 + ICMPv6 (for tests / future phases).
+    public static let allProtocols: Set<UInt8> = [6, 17, 1, 58]
+
+    public init(localIPs: Set<String> = [], reportedProtocols: Set<UInt8> = [6]) {
+        self.localIPs = localIPs
+        self.reportedProtocols = reportedProtocols
+    }
+
+    public func parse(_ pkt: UnsafeRawBufferPointer, link: LinkLayer, now: Date = Date()) -> IncomingEvent? {
+        guard let (ipOffset, version) = ipStart(pkt, link: link) else { return nil }
+        switch version {
+        case 4: return parseIPv4(pkt, ipOffset: ipOffset, now: now)
+        case 6: return parseIPv6(pkt, ipOffset: ipOffset, now: now)
+        default: return nil
+        }
+    }
+
+    /// Convenience for tests: parse from a byte array.
+    public func parse(bytes: [UInt8], link: LinkLayer, now: Date = Date()) -> IncomingEvent? {
+        bytes.withUnsafeBytes { parse($0, link: link, now: now) }
+    }
+
+    // MARK: - Link layer
+
+    private func ipStart(_ pkt: UnsafeRawBufferPointer, link: LinkLayer) -> (offset: Int, version: Int)? {
+        switch link {
+        case .ethernet:
+            guard pkt.count >= 14 else { return nil }
+            let etherType = be16(pkt, 12)
+            switch etherType {
+            case 0x0800: return (14, 4)
+            case 0x86DD: return (14, 6)
+            default: return nil
+            }
+        case .null:
+            guard pkt.count >= 4 else { return nil }
+            // Address family in host byte order (4 bytes).
+            let family = UInt32(pkt[0]) | UInt32(pkt[1]) << 8 | UInt32(pkt[2]) << 16 | UInt32(pkt[3]) << 24
+            if family == UInt32(AF_INET) { return (4, 4) }
+            if family == UInt32(AF_INET6) { return (4, 6) }
+            return nil
+        case .raw:
+            guard pkt.count >= 1 else { return nil }
+            let version = Int(pkt[0] >> 4)
+            return version == 4 || version == 6 ? (0, version) : nil
+        }
+    }
+
+    // MARK: - IPv4 / IPv6
+
+    private func parseIPv4(_ pkt: UnsafeRawBufferPointer, ipOffset: Int, now: Date) -> IncomingEvent? {
+        guard pkt.count >= ipOffset + 20 else { return nil }
+        let ihl = Int(pkt[ipOffset] & 0x0F) * 4
+        guard ihl >= 20, pkt.count >= ipOffset + ihl else { return nil }
+        let proto = pkt[ipOffset + 9]
+        let src = ipv4String(pkt, ipOffset + 12)
+        let dst = ipv4String(pkt, ipOffset + 16)
+        return makeEvent(pkt, transportOffset: ipOffset + ihl, proto: proto,
+                         srcIP: src, dstIP: dst, now: now)
+    }
+
+    private func parseIPv6(_ pkt: UnsafeRawBufferPointer, ipOffset: Int, now: Date) -> IncomingEvent? {
+        guard pkt.count >= ipOffset + 40 else { return nil }
+        // Extension headers are not walked (MVP): the direct Next Header is used.
+        let proto = pkt[ipOffset + 6]
+        let src = ipv6String(pkt, ipOffset + 8)
+        let dst = ipv6String(pkt, ipOffset + 24)
+        return makeEvent(pkt, transportOffset: ipOffset + 40, proto: proto,
+                         srcIP: src, dstIP: dst, now: now)
+    }
+
+    // MARK: - TCP / UDP / ICMP
+
+    private func makeEvent(_ pkt: UnsafeRawBufferPointer, transportOffset: Int, proto: UInt8,
+                           srcIP: String, dstIP: String, now: Date) -> IncomingEvent? {
+        // Drop traffic originated by the machine itself or loopback.
+        guard !isLocalOrLoopback(srcIP) else { return nil }
+        // Phase 1: only the configured protocols (TCP by default) are reported.
+        guard reportedProtocols.contains(proto) else { return nil }
+
+        switch proto {
+        case 6: // TCP
+            guard pkt.count >= transportOffset + 14 else { return nil }
+            let flags = pkt[transportOffset + 13]
+            let syn = (flags & 0x02) != 0
+            let ack = (flags & 0x10) != 0
+            guard syn && !ack else { return nil }   // inbound connection attempts only
+            let srcPort = Int(be16(pkt, transportOffset))
+            let dstPort = Int(be16(pkt, transportOffset + 2))
+            return event(srcIP, srcPort, dstIP, dstPort, .tcp, now)
+
+        case 17: // UDP
+            guard pkt.count >= transportOffset + 8 else { return nil }
+            let srcPort = Int(be16(pkt, transportOffset))
+            let dstPort = Int(be16(pkt, transportOffset + 2))
+            guard Self.isInboundUDPRequest(srcPort: srcPort, dstPort: dstPort) else { return nil }
+            return event(srcIP, srcPort, dstIP, dstPort, .udp, now)
+
+        case 1: // ICMPv4
+            guard pkt.count >= transportOffset + 4 else { return nil }
+            let type = pkt[transportOffset]
+            // Drop replies/errors to our own outbound traffic; keep inbound-
+            // initiated types (echo request, solicitations, …).
+            guard !Self.icmpv4ReplyTypes.contains(type) else { return nil }
+            return event(srcIP, 0, dstIP, 0, .icmp, now,
+                         detail: Self.icmpv4Detail(type: type))
+
+        case 58: // ICMPv6
+            guard pkt.count >= transportOffset + 4 else { return nil }
+            let type = pkt[transportOffset]
+            guard !Self.icmpv6ReplyTypes.contains(type) else { return nil }
+            return event(srcIP, 0, dstIP, 0, .icmp, now,
+                         detail: Self.icmpv6Detail(type: type))
+
+        default:
+            return nil
+        }
+    }
+
+    private func event(_ srcIP: String, _ srcPort: Int, _ dstIP: String, _ dstPort: Int,
+                       _ proto: NetworkProtocol, _ now: Date, detail: String? = nil) -> IncomingEvent {
+        IncomingEvent(
+            timestamp: now,
+            srcIP: srcIP, srcPort: srcPort,
+            dstIP: dstIP, dstPort: dstPort,
+            proto: proto, action: .attempt,
+            severity: .info, source: .packetCapture,
+            detail: detail
+        )
+    }
+
+    /// macOS dynamic/ephemeral port range starts here.
+    static let ephemeralPortStart = 49152
+
+    /// Heuristic (no connection-state tracking) that keeps only genuine inbound
+    /// UDP requests and drops replies to our own outbound traffic. A reply has
+    /// the well-known service on the SOURCE side and lands on a local client
+    /// port; a request targets a service port on THIS machine.
+    ///
+    /// Drops when:
+    ///  - the destination is a local ephemeral port (≥ 49152), or
+    ///  - the source is a service port and the destination is not (e.g. a DNS
+    ///    reply `:53 → :20105`, or QUIC `:443 → :51948`).
+    static func isInboundUDPRequest(srcPort: Int, dstPort: Int) -> Bool {
+        if dstPort >= ephemeralPortStart { return false }
+        let sourceIsService = srcPort < 1024 || ServiceNames.name(for: srcPort) != nil
+        let destinationIsService = dstPort < 1024 || ServiceNames.name(for: dstPort) != nil
+        if sourceIsService && !destinationIsService { return false }
+        return true
+    }
+
+    /// ICMPv4 types that are replies/errors to our own outbound traffic (dropped
+    /// so only inbound-initiated ICMP is reported): echo reply, dest unreachable,
+    /// source quench, redirect, time exceeded, parameter problem, timestamp reply.
+    static let icmpv4ReplyTypes: Set<UInt8> = [0, 3, 4, 5, 11, 12, 14, 16, 18]
+
+    /// ICMPv6 reply/error types: dest unreachable, packet too big, time exceeded,
+    /// parameter problem, echo reply, redirect.
+    static let icmpv6ReplyTypes: Set<UInt8> = [1, 2, 3, 4, 129, 137]
+
+    // Human-readable names for the most common ICMP types (informational).
+    private static func icmpv4Detail(type: UInt8) -> String {
+        switch type {
+        case 0:  return "ICMP echo reply"
+        case 3:  return "ICMP destination unreachable"
+        case 5:  return "ICMP redirect"
+        case 8:  return "ICMP echo request (ping)"
+        case 11: return "ICMP time exceeded"
+        case 13: return "ICMP timestamp request"
+        default: return "ICMP type \(type)"
+        }
+    }
+
+    private static func icmpv6Detail(type: UInt8) -> String {
+        switch type {
+        case 128: return "ICMPv6 echo request (ping)"
+        case 129: return "ICMPv6 echo reply"
+        case 1:   return "ICMPv6 destination unreachable"
+        case 133: return "ICMPv6 router solicitation"
+        case 135: return "ICMPv6 neighbor solicitation"
+        default:  return "ICMPv6 type \(type)"
+        }
+    }
+
+    // MARK: - Helpers
+
+    private func isLocalOrLoopback(_ ip: String) -> Bool {
+        if localIPs.contains(ip) { return true }
+        if ip == "::1" || ip.hasPrefix("127.") { return true }
+        return false
+    }
+
+    private func be16(_ pkt: UnsafeRawBufferPointer, _ i: Int) -> UInt16 {
+        UInt16(pkt[i]) << 8 | UInt16(pkt[i + 1])
+    }
+
+    private func ipv4String(_ pkt: UnsafeRawBufferPointer, _ i: Int) -> String {
+        "\(pkt[i]).\(pkt[i + 1]).\(pkt[i + 2]).\(pkt[i + 3])"
+    }
+
+    private func ipv6String(_ pkt: UnsafeRawBufferPointer, _ i: Int) -> String {
+        var addr = in6_addr()
+        withUnsafeMutableBytes(of: &addr) { raw in
+            for k in 0..<16 { raw[k] = pkt[i + k] }
+        }
+        var buf = [CChar](repeating: 0, count: Int(INET6_ADDRSTRLEN))
+        guard let cstr = inet_ntop(AF_INET6, &addr, &buf, socklen_t(buf.count)) else { return "?" }
+        return String(cString: cstr)
+    }
+}

@@ -1,0 +1,176 @@
+import AppKit
+import SwiftUI
+
+/// Manages Dock / menu-bar visibility and window lifecycle:
+/// the app can live in the Dock, the menu bar, or both; closing the window makes
+/// the app retreat to the background (in menu-bar mode it drops the Dock icon and
+/// its menu bar), and it is shown again from the menu-bar item or by re-launching.
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+
+    let model = AppModel()
+
+    private var statusItem: NSStatusItem?
+    private var mainWindowShown = false
+
+    private static let showNotification = Notification.Name("com.jensyleo.portsentry.show")
+
+    // MARK: - Lifecycle
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // Single instance: if another copy is already running, focus it and quit.
+        let me = NSRunningApplication.current
+        let others = NSRunningApplication
+            .runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
+            .filter { $0.processIdentifier != me.processIdentifier }
+        if let existing = others.first {
+            existing.activate(options: [.activateAllWindows])
+            // Ask the existing instance to reveal its window (important in
+            // no-icon / menu-bar mode where there's no Dock icon to click).
+            DistributedNotificationCenter.default().postNotificationName(
+                Self.showNotification, object: nil, userInfo: nil, deliverImmediately: true)
+            exit(0)
+        }
+
+        DistributedNotificationCenter.default().addObserver(
+            self, selector: #selector(showFromOtherInstance),
+            name: Self.showNotification, object: nil)
+
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(mainWindowWillClose(_:)),
+            name: NSWindow.willCloseNotification, object: nil)
+
+        model.iconModeChanged = { [weak self] mode in self?.apply(mode) }
+        apply(model.iconMode)
+        DispatchQueue.main.async { [weak self] in self?.showMainWindow() }
+    }
+
+    /// Keep running when the window is closed (background monitor).
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    /// Re-launching the app (Dock/Finder/Launchpad) shows the window again.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showMainWindow()
+        return true
+    }
+
+    // MARK: - Icon visibility
+
+    private func apply(_ mode: IconMode) {
+        switch mode {
+        case .dock:
+            NSApp.setActivationPolicy(.regular)
+            removeStatusItem()
+        case .both:
+            NSApp.setActivationPolicy(.regular)
+            installStatusItem()
+        case .menuBar:
+            // Keep the menu while a window is on screen; otherwise go background.
+            NSApp.setActivationPolicy(mainWindowShown ? .regular : .accessory)
+            installStatusItem()
+        case .noIcon:
+            // No Dock, no status item. Only reachable by re-launching the app.
+            NSApp.setActivationPolicy(mainWindowShown ? .regular : .accessory)
+            removeStatusItem()
+        }
+    }
+
+    private func installStatusItem() {
+        guard statusItem == nil else { return }
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        let image = NSImage(systemSymbolName: "shield.lefthalf.filled",
+                            accessibilityDescription: "Port Sentry")
+        image?.isTemplate = true
+        item.button?.image = image
+        let menu = NSMenu()
+        menu.delegate = self
+        item.menu = menu
+        statusItem = item
+    }
+
+    private func removeStatusItem() {
+        if let item = statusItem {
+            NSStatusBar.system.removeStatusItem(item)
+            statusItem = nil
+        }
+    }
+
+    // MARK: - Window
+
+    func showMainWindow() {
+        mainWindowShown = true
+        NSApp.setActivationPolicy(.regular)   // so the window has focus and a menu
+        NSApp.unhide(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        model.openMainWindow?()               // reopen/focus the single window
+    }
+
+    /// The window is closing → retreat to the background (menu-bar mode drops the
+    /// Dock icon and the app's menu bar, leaving only the status item).
+    @objc private func mainWindowWillClose(_ note: Notification) {
+        guard let window = note.object as? NSWindow, window.title == "Port Sentry" else { return }
+        mainWindowShown = false
+        guard model.iconMode.retreatsOnClose else { return }
+        DispatchQueue.main.async {
+            NSApp.setActivationPolicy(.accessory)
+            NSApp.hide(nil)
+        }
+    }
+
+    // MARK: - Status-bar menu (rebuilt on open so titles stay current)
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        add(to: menu, "Show Port Sentry", #selector(menuShow))
+        add(to: menu, model.isRunning ? "Stop" : "Start", #selector(menuToggle))
+        add(to: menu, "Send a Test Notification", #selector(menuTestNotification))
+        menu.addItem(.separator())
+        add(to: menu, model.helperInstalled ? "Uninstall Helper…" : "Install Helper…",
+            #selector(menuHelper))
+        add(to: menu, "Settings…", #selector(menuSettings), key: ",")
+        menu.addItem(.separator())
+        add(to: menu, "About Port Sentry", #selector(menuAbout))
+        add(to: menu, "Port Sentry Help", #selector(menuHelp), key: "?")
+        menu.addItem(.separator())
+        add(to: menu, "Uninstall…", #selector(menuUninstallApp))
+        add(to: menu, "Quit Port Sentry", #selector(menuQuit), key: "q")
+    }
+
+    private func add(to menu: NSMenu, _ title: String, _ action: Selector, key: String = "") {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        item.target = self
+        menu.addItem(item)
+    }
+
+    @objc private func showFromOtherInstance() {
+        DispatchQueue.main.async { [weak self] in self?.showMainWindow() }
+    }
+
+    @objc private func menuShow() { showMainWindow() }
+    @objc private func menuToggle() { model.toggle() }
+    @objc private func menuHelper() {
+        model.helperInstalled ? model.uninstallHelper() : model.installHelper()
+    }
+    @objc private func menuSettings() {
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+        if let open = model.openSettingsWindow {
+            open()
+        } else {
+            NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+        }
+    }
+    @objc private func menuTestNotification() { model.sendTestNotification() }
+    @objc private func menuAbout() { openAuxiliary("about") }
+    @objc private func menuHelp() { openAuxiliary("help") }
+    private func openAuxiliary(_ id: String) {
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+        model.openAuxiliaryWindow?(id)
+    }
+    @objc private func menuUninstallApp() {
+        showMainWindow()
+        Uninstaller.chooseAndUninstall(model: model)
+    }
+    @objc private func menuQuit() { NSApp.terminate(nil) }
+}

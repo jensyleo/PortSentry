@@ -1,0 +1,277 @@
+# PortSentry
+
+A native macOS app that **monitors inbound network activity in near real time**
+and reports every incoming **TCP** connection attempt toward **any port**,
+whether or not a service is listening. Built from scratch with modern
+Apple-native technologies. (UDP and ICMP are a later phase — see below.)
+
+> Original work. Built and tested on **macOS 26 (Tahoe), Apple Silicon
+> (M-series)**. Minimum deployment target: **macOS 26 (Tahoe)**. The
+> `PortSentryCore` engine package stays broadly portable (macOS 15+).
+
+---
+
+![Port Sentry showing inbound SSH attempts and a notification banner](Screenshots/main-window.png)
+
+*Addresses are masked in this screenshot.*
+
+## Download
+
+Prebuilt `.dmg` and `.zip` (Release build, ad-hoc signed, not notarized — macOS
+shows a Gatekeeper warning on first launch) are attached to each
+[GitHub Release](https://github.com/jensyleo/PortSentry/releases).
+
+## Status
+
+🚧 **Basic phase — working.** Reports inbound **TCP** connection attempts to any
+port. UDP and ICMP are parked for a later phase.
+
+| Component | State |
+|---|---|
+| `PortSentryCore` — engine (model, packet parser, BPF capture, SQLite store, IPC) | ✅ Done, 45 unit tests green |
+| `portsentryd` — privileged capture daemon (root, via LaunchDaemon) | ✅ Done |
+| `pscapture` — headless diagnostic CLI | ✅ Done |
+| SwiftUI app (live table, status, filters, settings, CSV/JSON export, notifications) | ✅ Done |
+| Detection engine (port scan / flood), firewall-block events, honeypot | 🅿️ Parked for a later phase (code present, not in the active pipeline) |
+
+See the [CHANGELOG](CHANGELOG.md) for the detailed history.
+
+## What it reports
+
+For every inbound attempt, PortSentry enriches the raw packet with:
+
+- Source IP · Source port · Destination IP · Destination port
+- Protocol (TCP; UDP / ICMP in a later phase)
+- Timestamp · Direction · Event state
+- **Service name** for the destination port (e.g. `SSH`, `HTTPS`)
+- **Reverse-DNS host** for the source IP (resolved asynchronously, cached)
+- **Source IP category** (LAN, Loopback, Link-local, Multicast, Public, …)
+- **Owning process, PID and user** listening on the destination port (resolved
+  by the privileged daemon via `libproc`)
+
+**Settings ▸ Alerts** lets you choose which of these fields appear in
+notifications and reorder them, and set notification **rules** (repeat
+cooldown, burst guard, local vs. outside sources, only/never specific ports); fields with no data for a given event (e.g. no
+resolved service or process) are omitted rather than shown empty.
+
+Traffic originated by the machine itself and loopback is filtered out on
+purpose.
+
+### Notification model
+
+Every connection is recorded; notifications are filtered so they never flood
+the screen. Three layers (Settings ▸ Alerts ▸ Rules):
+
+1. **Rules** — notify for any source, only outside or only inside your network,
+   only for chosen ports, never for others.
+2. **Repeat cooldown** (default 3 s) — the same source + port + protocol seen
+   again inside the interval (SYN retransmits, retries) is recorded but not
+   notified.
+3. **Burst guard** (default 5 per 10 s) — a port scan cannot produce more than a
+   few banners; the next notification reports how many attempts were held back.
+
+### Reading source & destination
+
+Source and destination are shown **relative to the traffic direction**. Since
+all traffic in this phase is **inbound**:
+
+- **Source** is the remote/external host that started the connection — its IP is
+  the external address, and its port is usually the remote *ephemeral* port.
+- **Destination** is this Mac — the **destination port is the port being
+  targeted here** (e.g. `22` for an inbound SSH connection), not the high port
+  that originates the connection. The **service name is derived from the
+  destination port**.
+
+**Phase 1 is TCP-only**, which makes "inbound" reliable: only **inbound SYNs
+(without ACK)** are reported — genuine connection attempts initiated from
+outside. Replies to this Mac's own outbound connections are SYN-ACKs and are
+ignored, and outbound packets are never captured at all (the kernel BPF device
+is set to return received packets only).
+
+UDP and ICMP are deferred to a later phase because telling a genuine inbound
+request apart from a reply to our own outbound traffic has no handshake to rely
+on and needs connection-state tracking (or the Network Extension backend).
+
+## Why a privileged helper (the security model)
+
+macOS gives **no user-level API** that hands an app all inbound packets — and
+none at all for ICMP. Seeing raw packets requires elevated privilege. Instead of
+running the whole app as root (or opening `/dev/bpf` to an entire user group, as
+Wireshark's *ChmodBPF* does), PortSentry isolates the privilege:
+
+- A small daemon **`portsentryd`** runs as root (installed once via a
+  `LaunchDaemon`). It is the **only** component that can capture; it opens
+  `/dev/bpf`, parses packets, and emits **already-parsed event metadata** over a
+  local Unix socket.
+- The app connects to that socket as a normal user. The raw-capture capability
+  **never leaves the daemon**.
+- Two locks on the socket: it is `0600`, owned by the invoking user, **and** the
+  daemon verifies the connecting process is the PortSentry app itself
+  (`LOCAL_PEERPID` + executable path).
+
+This means **only PortSentry sees the traffic** — not every other process
+running under the same account.
+
+## Architecture
+
+- **Language / UI:** Swift 6, SwiftUI, Swift Concurrency (`async/await`, actors).
+- **Capture:** raw **BPF** (`/dev/bpf`) via a thin C shim (`CBPF`) — no libpcap,
+  no third-party dependencies.
+- **The packet parser is pure and headless**, so link-layer / IPv4 / IPv6 /
+  TCP / UDP / ICMP parsing is unit-tested with hand-crafted packets — no root
+  needed to test it.
+
+```
+PORTSENTRY/
+  PortSentryCore/            Swift package — no UI
+    Sources/CBPF/            C shim over <net/bpf.h> ioctls + peer/process lookup
+    Sources/PortSentryCore/  Model · PacketParser · BPFCaptureMonitor ·
+                             NetworkInterface · ServiceNames · ReverseDNS ·
+                             IPClassifier · IPMatcher · ProcessLookup ·
+                             LocalSocketServer · HelperClient · HelperProtocol ·
+                             MonitorService · MonitorConfiguration ·
+                             EventStore (SQLite) · EventExporter
+                             (parked: DetectionEngine · HoneypotMonitor ·
+                             FirewallLogMonitor — see Status table above)
+    Sources/portsentryd/     Privileged capture daemon (root)
+    Sources/pscapture/       Headless diagnostic CLI
+    Tests/                   Swift Testing: parser · IPC · detection · honeypot ·
+                             enrichment · IP matcher
+  App/Sources/               SwiftUI app: PortSentryApp · AppDelegate (Dock/menu-
+                             bar/window lifecycle) · AppModel · ContentView ·
+                             StatusBar · EventTable · SettingsView ·
+                             NotificationSettings · AlertCenter (SignalCore
+                             banners) · HelperInstaller · HelpView/HelpTopic ·
+                             AboutView · Uninstaller
+  Scripts/                   install-helper.sh · uninstall-helper.sh · uninstall.sh
+  project.yml                XcodeGen spec (source of truth for the .xcodeproj)
+  README / CHANGELOG / LICENSE
+```
+
+### Why not sandboxed
+
+The app cannot use the App Sandbox (it talks to a system daemon over a Unix
+socket and the daemon reads `/dev/bpf`). It is therefore distributed **outside
+the Mac App Store**.
+
+## Build & test
+
+Core (headless, no Xcode needed):
+
+```bash
+cd PortSentryCore
+swift test                 # 45 tests: parser · IPC round-trip · detection · honeypot ·
+                            # enrichment (service/IP category) · IP matcher
+```
+
+App (SwiftUI):
+
+```bash
+xcodegen generate          # brew install xcodegen  (only if project.yml was edited)
+xcodebuild -project PortSentry.xcodeproj -scheme PortSentry -configuration Debug build
+# or just open PortSentry.xcodeproj in Xcode and Run.
+```
+
+## Install the capture helper (required, once)
+
+Capturing raw packets needs root, isolated in a small daemon (`portsentryd`)
+that only PortSentry can talk to. Install it **once**:
+
+- **From the app (recommended):** press **Start** (or open **Settings ▸
+  Capture**) and click **Install helper…**. macOS shows its native
+  administrator-password dialog once; afterwards the app connects automatically,
+  even after a reboot — no password again. The daemon binary is bundled in the
+  app, so nothing else is needed.
+- **From the terminal (alternative):** a transparent, reviewable script:
+
+  ```bash
+  sudo Scripts/install-helper.sh            # auto-detects the default interface
+  sudo Scripts/install-helper.sh "" en0     # or pin a specific interface
+  ```
+
+Then open PortSentry and press **Start**. To generate a test event, connect
+**from another host** on the network: `nc <this-mac-ip> 22` (traffic from the
+local machine is filtered out).
+
+If the app was rebuilt with a newer daemon than the one currently installed, the
+status bar and **Settings ▸ Capture** show **"Update helper…"** instead of
+"Install…" — capture logic lives in the daemon, so a plain app rebuild alone
+does not change its behavior until the daemon is redeployed.
+
+Diagnostic without the GUI:
+
+```bash
+sudo PortSentryCore/.build/release/portsentryd   # or: sudo PortSentryCore/.build/debug/pscapture
+```
+
+## Dock / menu bar
+
+Port Sentry can show its icon in the **Dock**, the **menu bar**, **both**, or
+**neither** (Settings ▸ General ▸ Icon). In menu-bar-only or no-icon mode,
+closing the window keeps it running in the background with no Dock icon;
+reopen it from the menu-bar item (if any) or by launching the app again. Only
+one window and one running instance are allowed at a time.
+
+## Uninstall
+
+- **From the app (recommended):** **Settings ▸ General ▸ Uninstall** (also
+  **Uninstall…** in the menu-bar menu) offers three choices:
+  - **App and Helper** — removes the helper, the local history, preferences and
+    Privacy permissions, then moves the app to the Trash.
+  - **App Only** — the same, but leaves the capture helper installed.
+  - **Helper Only** — removes just the capture daemon; the app stays.
+- **From the terminal:**
+
+  ```bash
+  sudo Scripts/uninstall.sh              # app + helper + all traces
+  sudo Scripts/uninstall-helper.sh       # just the helper (daemon, plist, socket)
+  ```
+
+The `/dev/bpf*` devices return to `root:wheel 0600` on the next boot.
+
+## Roadmap
+
+- **Basic phase (done):** inbound TCP attempts to any port, live table,
+  local SQLite history, connection enrichment (service, reverse DNS, IP
+  category, owning process), configurable/reorderable notification fields,
+  CSV/JSON export, privileged helper with in-app install/update/uninstall,
+  Dock/menu-bar/no-icon modes, app icon.
+- **Next:** UDP and ICMP support, detection engine (port scan / flood),
+  connection-state classification (accepted / refused), firewall-block events,
+  live-configurable capture interface.
+- **Later:** statistics & charts, whitelists/blacklists, whois, threat intel,
+  rich non-native notifications.
+- **Advanced:** Network Extension backend for zero-privilege capture and precise
+  request-vs-reply classification.
+
+## Privacy
+
+PortSentry reads packet metadata on the local machine and stores it in a local
+SQLite database. There is no telemetry and nothing is sent to any Anthropic- or
+vendor-style external service. One caveat: **reverse-DNS lookups** on inbound
+source IPs (the "Host" field) go through the system's configured DNS resolver,
+same as any hostname lookup — this can reach a DNS server outside the machine,
+including over the internet for public IPs.
+
+## Manual test plan
+
+[`TESTING.txt`](TESTING.txt) lists the hands-on checks for Phase 1 (inbound TCP
+detection, things that must *not* be reported, notifications, filters, export,
+helper lifecycle and security spot checks).
+
+## Third-party
+
+- [SignalCore](https://github.com/jensyleo/SignalCore) — notification delivery
+  (banners, themes, quiet hours), GPL-3.0, used as a Swift package.
+- No other third-party code. No libpcap, no Wireshark code; the older,
+  unrelated Linux tool also called "PortSentry" shares no code with this
+  project and is not affiliated with it.
+
+## License
+
+[GNU GPL v3.0](LICENSE) © 2026 Jensy Leonardo Martínez Cruz.
+
+PortSentry is free software: you can redistribute it and/or modify it under the
+terms of the **GNU General Public License, version 3**. It is distributed in the
+hope that it will be useful, but **WITHOUT ANY WARRANTY**. See the [LICENSE](LICENSE)
+file for the full terms.

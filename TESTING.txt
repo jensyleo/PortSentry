@@ -1,0 +1,137 @@
+PortSentry — manual test plan (Phase 1: inbound TCP only)
+==========================================================
+
+Scope: Phase 1 reports ONLY inbound TCP connection attempts (SYN without ACK)
+toward any port. UDP and ICMP are deliberately NOT reported yet, so tests that
+send UDP / ping must produce NO event (see section D).
+
+Setup
+-----
+- Machine under test: this Mac (call its address <MAC-IP>, e.g. 192.168.1.20).
+- A second host on the same network (laptop, phone terminal, Raspberry Pi…),
+  called "the other host". Traffic generated from the Mac itself is filtered
+  out on purpose, so it cannot be used to trigger events.
+- Build/install the Release app in /Applications and launch it.
+- Mark each test PASS / FAIL and note anything unexpected.
+
+A. Helper and monitoring
+------------------------
+A1. Settings ▸ Capture shows "Not installed"; the status bar shows
+    "Capture helper not installed" with Install helper….
+A2. Install helper… → macOS asks for the administrator password once →
+    status becomes "Installed". No Terminal needed.
+A3. Press Start → status "Monitor active" (green).
+A4. Check privileges:  ls -l /var/run/portsentry.sock
+    → mode srw------- (0600), owner = your user.
+    ps aux | grep portsentryd → runs as root.
+A5. Quit and relaunch the app → it reconnects without asking for a password.
+A6. Reboot (optional) → the helper still starts; the app connects.
+
+B. Inbound TCP detection (the core of Phase 1)
+----------------------------------------------
+B1. Listening port: on the Mac run  nc -l 8080 ; from the other host run
+    nc <MAC-IP> 8080
+    → ONE event: Source IP = other host, Destination port = 8080,
+      Proto TCP, State Attempt. Source port is a high/ephemeral port.
+B2. Well-known service: from the other host  nc -z <MAC-IP> 22
+    (with Remote Login on) → event with Service "SSH", Destination port 22,
+    and Process "sshd" if the daemon could resolve it.
+B3. Closed port: from the other host  nc -z <MAC-IP> 9999 (nothing listening)
+    → still an event (attempt to a port nobody is listening on).
+B4. Port scan style: from the other host  nc -z <MAC-IP> 20-30
+    → one event per probed port (each SYN), no duplicates of the same port
+    within the notification cooldown.
+B5. IPv6 (if available): connect to the Mac's IPv6 address → event with an
+    IPv6 source; IP category correct (LAN / Link-local / Public).
+B6. Direction sanity: Source is ALWAYS the remote host and Destination port is
+    the port targeted on this Mac — never the reverse.
+
+C. Things that must NOT be reported
+-----------------------------------
+C1. Outbound browsing: open several websites / run  curl https://example.com
+    → NO events (replies to our own connections are SYN-ACKs; ignored).
+C2. Loopback: nc -l 8081 and  nc localhost 8081 on the Mac → NO event.
+C3. Connect from the Mac to its own LAN address → NO event.
+C4. Let the Mac idle for 10 minutes with apps open → no spurious events.
+
+D. Deferred protocols (must stay silent in Phase 1)
+---------------------------------------------------
+D1. From the other host: ping <MAC-IP> → NO event.
+D2. From the other host: nc -u <MAC-IP> 5353 (UDP) → NO event.
+D3. DNS / QUIC / mDNS traffic while browsing → NO events.
+
+E. Enrichment
+-------------
+E1. Service name appears for known ports (22 SSH, 80 HTTP, 443 HTTPS, 5900 VNC).
+E2. Host (reverse DNS) shows a name when the source has one; when it has none
+    it is hidden (not repeated as the IP).
+E3. IP category: LAN source → "LAN"; public IP → "Public".
+E4. Process / PID / user appear when something listens on that port; they are
+    simply omitted when nothing does.
+
+F. Notifications (SignalCore banners and system style)
+-------------------------------------------------------
+F1. Settings ▸ Alerts ▸ Send a Test Notification → a banner appears.
+F2. Style = On-screen banner: banner disappears after ~5 s; Appearance tab
+    changes (corner, size, theme, lifetime, sound) take effect on the next one.
+F3. Quiet hours (Appearance tab): inside the window, banners are suppressed;
+    events are still recorded in the table.
+F4. Style = System notification: Notification Center banner appears and is
+    removed after ~5 s if untouched.
+F5. Fields: toggle fields off/on and drag to reorder → the next notification
+    reflects it. Empty fields (no service / process) are omitted entirely.
+F6. Repeat cooldown (Settings ▸ Alerts ▸ Rules, default 3 seconds): run
+    nc -z <MAC-IP> 22 several times within 3 s → ONE notification, every
+    attempt in the table. Wait 3+ s and repeat → a new notification that says
+    "+N repeats of this connection".
+F6b. Burst guard (default 5 per 10 s): from the other host scan many ports,
+    e.g. nc -z <MAC-IP> 1-200 → at most 5 notifications, all attempts in the
+    table; the next notification afterwards says "+N other attempts not
+    notified".
+F6c. "Notify every connection" + burst "Unlimited" → every attempt notifies.
+F6d. "Notify for" Outside my network only / My local network only, "Only these
+    ports" (e.g. 22) and "Never these ports" suppress notifications (not table
+    rows) as expected.
+F7. Enable notifications OFF → no banners/notifications; table still fills.
+
+G. Filters, storage and export
+------------------------------
+G1. Ignored IPs: add the other host's IP → new events from it are not
+    recorded. Also test a wildcard (192.168.1.*) and a range
+    (192.168.1.10-50).
+G2. Search box and severity filter narrow the table.
+G3. Quit and relaunch → previous events are still listed (SQLite history).
+G4. Export CSV and JSON → open both; fields complete; a hostname or process
+    starting with = + - @ is prefixed with ' in the CSV.
+G5. Clear history → table and database are emptied.
+
+H. App behaviour
+----------------
+H1. Settings ▸ General ▸ Icon: Dock only / Menu bar only / Both / No icon each
+    behave as described; closing the window in menu-bar or no-icon mode keeps
+    monitoring; relaunching the app reopens the single window.
+H2. Only one window and one instance ever exist.
+H3. Menu bar item (if shown): Show, Start/Stop, Send a Test Notification,
+    Install/Uninstall Helper, Settings…, About, Help, Uninstall, Quit all work.
+H4. Help ▸ Port Sentry Help opens the searchable help window; About opens.
+
+I. Helper lifecycle and uninstall
+---------------------------------
+I1. After rebuilding with a newer daemon, the status bar / Settings ▸ Capture
+    offer "Update helper…"; updating reconnects.
+I2. Uninstall… (helper) → status flips to "not installed" immediately; monitor
+    stops; /var/run/portsentry.sock and the LaunchDaemon plist are gone.
+I3. Settings ▸ General ▸ Uninstall Port Sentry… removes the helper, local data,
+    preferences and moves the app to the Trash; nothing is left behind:
+      ls /Library/LaunchDaemons | grep portsentry
+      ls ~/Library/Application\ Support | grep -i portsentry
+
+J. Security spot checks
+-----------------------
+J1. Another process (e.g. a small script using the socket) cannot read events:
+      nc -U /var/run/portsentry.sock     → connection is refused / closed.
+J2. The app itself never runs as root (Activity Monitor: user = you).
+
+Result summary
+--------------
+Total PASS: ___   FAIL: ___   Notes:
