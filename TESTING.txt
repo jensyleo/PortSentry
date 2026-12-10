@@ -39,8 +39,8 @@ B2. Well-known service: from the other host  nc -z <MAC-IP> 22
 B3. Closed port: from the other host  nc -z <MAC-IP> 9999 (nothing listening)
     → still an event (attempt to a port nobody is listening on).
 B4. Port scan style: from the other host  nc -z <MAC-IP> 20-30
-    → one event per probed port (each SYN), no duplicates of the same port
-    within the notification cooldown.
+    → one table row per probed port (each SYN is recorded). Notifications are
+    limited by the repeat cooldown and the burst guard — see F6 and F6b.
 B5. IPv6 (if available): connect to the Mac's IPv6 address → event with an
     IPv6 source; IP category correct (LAN / Link-local / Public).
 B6. Direction sanity: Source is ALWAYS the remote host and Destination port is
@@ -121,10 +121,18 @@ I1. After rebuilding with a newer daemon, the status bar / Settings ▸ Capture
     offer "Update helper…"; updating reconnects.
 I2. Uninstall… (helper) → status flips to "not installed" immediately; monitor
     stops; /var/run/portsentry.sock and the LaunchDaemon plist are gone.
-I3. Settings ▸ General ▸ Uninstall Port Sentry… removes the helper, local data,
-    preferences and moves the app to the Trash; nothing is left behind:
-      ls /Library/LaunchDaemons | grep portsentry
-      ls ~/Library/Application\ Support | grep -i portsentry
+I3. Settings ▸ General ▸ Uninstall offers three choices (the menu-bar
+    "Uninstall…" item asks which one). Test each on a machine where the
+    helper is installed (reinstall between runs):
+    - App and Helper: removes the helper, local data and preferences and moves
+      the app to the Trash; nothing is left behind:
+        ls /Library/LaunchDaemons | grep portsentry
+        ls ~/Library/Application\ Support | grep -i portsentry
+    - App Only: the app is trashed and its data removed, but the helper stays
+      (the LaunchDaemon plist and /var/run/portsentry.sock still exist).
+    - Helper Only: only the daemon is removed; the app stays installed and
+      shows "Capture helper not installed". The button is disabled when no
+      helper is installed.
 
 J. Security spot checks
 -----------------------

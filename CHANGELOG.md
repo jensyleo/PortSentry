@@ -1,0 +1,267 @@
+# Changelog
+
+All notable changes to **PortSentry**. Format based on
+[Keep a Changelog](https://keepachangelog.com/); this project follows
+[Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+### Changed — 2026-12-10 · Test plan matches the current app
+- `TESTING.txt`: the uninstall test (I3) now covers the three options (App and
+  Helper, App Only, Helper Only), and the port-scan test (B4) points to the
+  notification repeat cooldown and burst guard.
+
+## [1.0.0] — 2026-12-10
+
+### Added — 2026-12-10 · Notification model (rules, repeat cooldown, burst guard)
+- New `NotificationGate` in the Core with three layers: **rules** (any source /
+  outside the local network / local network only; only-ports and never-ports),
+  a **repeat cooldown** per source + port + protocol (default **3 s**: SYN
+  retransmits and retries are recorded but not notified) and a **burst guard**
+  (default 5 notifications per 10 s, so a port scan cannot flood the screen).
+  The next notification says how many repeats / other attempts were held back.
+  Configure it in **Settings ▸ Alerts ▸ Rules**. Every connection is always
+  recorded. Previously a fixed 60 s cooldown silently hid repeated attempts.
+
+### Fixed — 2026-12-10 · Ports shown without thousands separators
+- Source/destination ports were localized (`51.658`); they now show as plain
+  numbers (`51658`).
+
+### Added — 2026-12-10 · Uninstall the app, the helper, or both
+- Settings ▸ General ▸ Uninstall now has **App and Helper**, **App Only** and
+  **Helper Only**; the menu-bar **Uninstall…** item asks which one.
+
+### Security — 2026-12-02 · CSV formula injection (CWE-1236)
+- CSV export now prefixes values starting with `=`, `+`, `-`, `@`, tab or CR with
+  `'`, since reverse-DNS hostnames and process names are attacker-influenceable.
+  Added `SECURITY.md` and unit tests.
+
+### Added — 2026-12-02 · SignalCore banners, About window, richer menus
+- Alerts can now be shown as **self-drawn banners** (SignalCore): choose corner,
+  display, size, material, lifetime, sound, themes and quiet hours in
+  **Settings ▸ Appearance**. Settings ▸ Alerts has a **Style** picker (banner or
+  macOS notification; banner is the default) and **Send a Test Notification**.
+- New **About Port Sentry** window; the menu-bar menu gained About, Help and
+  **Send a Test Notification**.
+
+### Changed — 2026-09-07 · Searchable Help window (replaces the plain alert)
+- Help ▸ Port Sentry Help is now a searchable sidebar of topics (What Port
+  Sentry does, Getting started, Reading source & destination, Alerts &
+  notifications, Icon & window, Uninstall, Privacy, License), matching the
+  Help window used across the app's siblings, instead of a single scrolling
+  `NSAlert`. New `HelpView`/`HelpTopic`.
+
+### Fixed — 2026-07-07 · Status shows "active" only when actually capturing
+- The status bar no longer shows a green "Monitor active" while the helper is
+  not installed (it was contradictory with the "Capture helper not installed"
+  prompt). "Active" now requires the monitor to be running **and** the helper
+  installed. (Found via visual inspection of the window.)
+
+### Changed — 2026-07-07 · Phase 1 is TCP-only (UDP & ICMP deferred)
+- The parser now reports **TCP only** by default (`PacketParser.reportedProtocols
+  = [6]`). TCP gives reliable inbound-initiated detection (SYN without ACK); UDP
+  and ICMP need connection-state tracking to separate genuine inbound from
+  replies, so they are parked for a later phase. The UDP/ICMP parsing is kept and
+  still unit-tested via `PacketParser(reportedProtocols: .allProtocols)`.
+
+### Added — 2026-07-07 · Detect and update an outdated helper
+- The app now detects when the installed daemon differs from the one bundled in
+  the current build (`HelperInstaller.isOutdated`) and offers **Update helper…**
+  (status bar and Settings ▸ Capture). This matters because the packet parsing /
+  filtering runs in the daemon, so rebuilding the app alone doesn't change
+  behavior until the daemon is redeployed. Updating reinstalls the daemon and
+  reconnects.
+
+### Changed — 2026-07-07 · Report only genuinely-inbound traffic (drop replies)
+- Replies to this Mac's own outbound traffic are no longer reported (only truly
+  inbound-initiated traffic). Heuristic, without connection-state tracking:
+  a UDP reply is dropped when the well-known service is on the **source** side
+  (e.g. a DNS reply `:53 → :20105`, or QUIC `:443 → :51948`) or the destination
+  is a local ephemeral port (≥ 49152); a genuine inbound request targets a
+  service port on this machine. ICMP reply/error types (echo reply, destination
+  unreachable, time exceeded, …) are dropped while inbound-initiated types are
+  kept; TCP already reported inbound SYNs only. Full request-vs-reply
+  classification is a later phase.
+
+### Documented — 2026-07-07 · Source/destination semantics for inbound traffic
+- Clarified (in the app's Help, the README "Reading source & destination", and
+  `PacketParser`) that source/destination are relative to traffic direction:
+  for inbound traffic the source is the external host (remote/ephemeral port)
+  and the destination port is the port targeted on this Mac — which drives the
+  service name. Verified the code already follows this. Documented the caveat
+  that inbound UDP also includes replies to our own outbound traffic (service on
+  the source side, high destination port); distinguishing those is a future task.
+
+### Changed — 2026-07-07 · Notification title/subtitle + hide empty fields
+- Title is now just **"Inbound TCP / UDP / ICMP"**; the subtitle shows the
+  **destination service and port** ("SSH (22)", else "Port 22"; for ICMP the
+  type). The body leads with the **source IP**.
+- **Empty fields are no longer shown at all** (no "—"): Service, Process, Origin
+  and Host are omitted when there's no data.
+- Default field order/enablement updated to match (source first; Service,
+  Destination, Protocol, Direction off by default since they're in the
+  title/subtitle). Use "Reset fields to defaults" to adopt the new layout.
+- Settings: the "Ignored IPs" help text moved to the section **footer** (macOS
+  style); the field spans the full width with the example as a placeholder.
+
+### Added — 2026-07-07 · Configurable notification content
+- **Settings ▸ Alerts** now lets you choose **which fields** appear in
+  notifications (per-field toggles) and **reorder** them (drag). Fields: Time,
+  Direction, Protocol, Source, Destination, Host, Origin, Service, Process,
+  State, Action. Persisted; "Reset fields to defaults" included.
+- Reduced duplicated content: the body is one line per enabled field; Protocol
+  and Direction are **off by default** (already in the title); **Host is hidden
+  when it equals the source IP** (no real reverse-DNS name); ICMP / port-less
+  rows omit the `:port`.
+
+### Added — 2026-07-07 · Wildcards and ranges in Ignored IPs
+- The "Ignored IPs" filter now supports **wildcards** (`192.168.1.*`, `10.0.*`)
+  and **ranges** (`192.168.1.10-192.168.1.50` or the last-octet shorthand
+  `192.168.1.10-50`), in addition to exact IPs. New `IPMatcher` in the Core with
+  unit tests.
+
+### Changed — 2026-07-07 · Notifications auto-dismiss; live helper-status in the UI
+- Each notification is **auto-removed after 5 seconds** if not interacted with
+  (via `removeDeliveredNotifications`), so they don't pile up in Notification
+  Center.
+- `helperInstalled` is now observed app state (refreshed on window appear and
+  after install/uninstall), so the status bar reflects an uninstalled helper
+  **immediately** — previously the "Capture helper not installed" prompt only
+  appeared after pressing Start.
+
+### Fixed — 2026-07-07 · Helper-loss detection + orphan log cleanup
+- When the helper connection drops (daemon stopped or helper uninstalled) while
+  monitoring, the app now detects the ended event stream, sets the monitor to
+  stopped, and the status bar shows "Capture helper not installed" with the
+  Install button — instead of staying on a stale "Monitor active".
+- The uninstallers (in-app and scripts) now also remove `/var/log/portsentryd.log`,
+  the only orphan the previous uninstall left behind.
+
+### Fixed — 2026-07-07 · Settings from the menu-bar item
+- "Settings…" in the menu-bar menu now opens Settings even when the app has no
+  key window (background/menu-bar mode), via SwiftUI's `openSettings` bridged to
+  the AppDelegate. Previously only the ⌘, keyboard shortcut worked.
+
+### Added — 2026-07-07 · "No icon" visibility option
+- Icon options now include **No icon**: no Dock icon and no
+  menu-bar item. Choosing it shows a note that the window is reopened by
+  launching the app again (Launchpad / Spotlight / Finder). Re-launching a
+  running instance reveals its window via a distributed notification, so it
+  works even with no visible icon.
+
+### Fixed — 2026-07-07 · Single window + reliable background retreat on close
+- Switched the main scene from `WindowGroup` to a single `Window`, so the app
+  never opens more than one window.
+- Close handling no longer relies on an `NSWindowDelegate` (SwiftUI owns it):
+  the app observes `NSWindow.willCloseNotification` and, in menu-bar mode,
+  switches to `.accessory` and hides — dropping the Dock icon **and the app's
+  menu bar** (the "Port Sentry" menu in the top-left). The single window is
+  reopened via SwiftUI's `openWindow`, bridged to the AppDelegate.
+
+### Fixed — 2026-07-07 · Reconnect to a just-installed helper
+- The helper client now **retries the socket connection** briefly (≈2.4 s)
+  instead of failing on the first attempt. This fixes the "capture helper is not
+  running" message that could appear right after installing the daemon, before
+  it had finished creating its socket.
+
+### Changed — 2026-07-07 · UX fixes (helper prompt, background mode, Help, single instance)
+- When the helper is not installed the status bar now shows a neutral "Capture
+  helper not installed" with the **Install helper…** button, instead of a
+  terminal-oriented error. The raw "not running" message only shows if the
+  helper is installed but unreachable.
+- Default icon mode is now **menu bar**. Closing the window fully
+  retreats to the background (`.accessory` + `NSApp.hide`), so the app's menu bar
+  disappears and only the status item remains; re-launching or the status item
+  shows it again.
+- Added a **Help ▸ Port Sentry Help** entry (was empty).
+- Enforced a **single instance**: launching a second copy focuses the existing
+  one and exits.
+
+### Added — 2026-07-07 · Menu-bar app, icon options, full uninstaller
+- Port Sentry is now an agent app (`LSUIElement`) that can show its icon in the
+  **Dock**, the **menu bar**, or **both** (Settings ▸ General ▸ Icon). An
+  `AppDelegate` switches the activation policy at runtime and manages an
+  `NSStatusItem` menu (Show, Start/Stop, Install/Uninstall helper, Settings,
+  Uninstall, Quit).
+- Closing the window **hides** it and keeps the app running in the background;
+  in menu-bar mode the Dock icon disappears. Re-launching the app (or the
+  menu-bar item) shows it again.
+- **Full in-app uninstaller** (`Settings ▸ General ▸ Uninstall Port Sentry…` and
+  the menu-bar menu): removes the helper (admin prompt), local SQLite history,
+  preferences, caches and TCC grants, then trashes the app. Added
+  `Scripts/uninstall.sh` for the no-app-anymore case.
+
+### Added — 2026-07-07 · In-app helper installer
+- The privileged daemon can now be installed **from the GUI**: an **Install
+  helper…** button (in the status bar when capture is unavailable, and in
+  **Settings ▸ Capture**) triggers macOS's native administrator-password dialog
+  via `osascript … with administrator privileges` — no Terminal, no paid account.
+- The `portsentryd` binary is now **embedded in the app bundle** (release build,
+  via a post-build step), so the installer deploys it without needing the source
+  tree. Settings shows install status and offers **Uninstall…**.
+
+### Added — 2026-07-07 · Connection enrichment + rich notifications
+- Each inbound connection is now enriched with: **service name** for the port
+  (`ServiceNames`, common set, expandable to full IANA), **reverse-DNS hostname**
+  (`ReverseDNS`, async with a TTL cache, bounded so the pipeline never stalls),
+  **source-IP category** (`IPClassifier`: Loopback/LAN/Link-local/Multicast/Public),
+  and the **owning process, PID and user** (`ProcessLookup` via `libproc`, run in
+  the root daemon since it must inspect processes of other users).
+- **Notifications now carry all 14 fields** (time, direction, protocol, source
+  IP/port, destination IP/port, service, host, process, PID, user, state, action).
+  Action is `Logged` for now — allow/block requires a firewall backend (Network
+  Extension), a future phase.
+- `IncomingEvent` extended with `direction`, `service`, `hostname`, `processName`,
+  `pid`, `user`, `ipCategory`, `decision`; SQLite schema and CSV export updated
+  accordingly; event table gained Service / Host / Process columns.
+- Evaluated Network Extension vs BPF: NE would add real allow/block + edge-case
+  process attribution but requires a paid Apple Developer entitlement (or
+  disabling SIP+AMFI for a non-distributable local build). Kept BPF for this
+  phase; the capture source stays abstracted so an NE backend can drop in later.
+
+### Added — 2026-07-04 · Privileged capture helper (XPC-style, security-first)
+- New root daemon **`portsentryd`** (installed as a `LaunchDaemon`) is now the
+  only component that touches `/dev/bpf`. It captures inbound packets and streams
+  **already-parsed event metadata** as newline-delimited JSON over a local Unix
+  socket (`/var/run/portsentry.sock`). The raw-capture capability never leaves
+  the daemon.
+- Socket is locked down two ways: `0600` owned by the installing user, **and**
+  the daemon verifies the connecting peer is the PortSentry app
+  (`LOCAL_PEERPID` + `proc_pidpath` suffix check via the `CBPF` shim).
+- App side: new `HelperClient` connects to the socket and yields events; the app
+  no longer needs root and never runs privileged. `MonitorService` now sources
+  from the helper instead of in-process BPF.
+- Transparent, reviewable install/uninstall scripts: `Scripts/install-helper.sh`
+  (compiles the daemon, installs the plist with the user's UID, loads it) and
+  `Scripts/uninstall-helper.sh`. Chosen over Wireshark-style *ChmodBPF* (which
+  would expose BPF to a whole group) and over `SMAppService` (which requires a
+  paid Developer ID) — this variant works with ad-hoc signing.
+- `HelperProtocol`, `LocalSocketServer`, `HelperClient` added to the Core; IPC
+  round-trip covered by a unit test (no root required).
+
+### Added — 2026-07-04 · ICMP + grouped notifications
+- Packet parser now recognizes **ICMPv4 (proto 1) and ICMPv6 (proto 58)**,
+  reporting them with a human-readable type name (echo request, destination
+  unreachable, etc.). ICMP has no ports, so those fields are 0.
+- System notifications are **grouped and rate-limited** by source+port+protocol
+  with a 60-second cooldown — no notification storms from mDNS/broadcast bursts;
+  everything is still recorded in the table and SQLite.
+
+### Changed — 2026-07-03 · Pivot from honeypot to raw BPF capture
+- Reworked the capture strategy to report inbound TCP/UDP attempts toward **any
+  port** (the original honeypot approach could only see ports the app itself
+  opened). Introduced the `CBPF` C shim over `<net/bpf.h>` ioctls
+  (`BIOCSETIF`, `BIOCIMMEDIATE`, `BIOCSSEESENT=0` for inbound-only, `BIOCGDLT`),
+  a pure `PacketParser` (Ethernet / NULL / RAW → IPv4 / IPv6 → TCP-SYN / UDP),
+  `BPFCaptureMonitor`, and `NetworkInterface` (default-route detection, local IPs).
+- The live table now shows all 7 core fields: time, source IP, source port,
+  destination IP, destination port, protocol, state.
+- Port scan / flood detection, firewall-block events and the honeypot were
+  **parked** for a later phase (code retained, not in the active pipeline).
+
+### Added — 2026-07-03 · Initial scaffold (MVP engine + SwiftUI app)
+- Created the `PortSentryCore` Swift package and the SwiftUI app following the
+  project conventions (XcodeGen, Swift 6, non-sandboxed, `com.jensyleo` prefix).
+- Domain model (`IncomingEvent`), configuration, `DetectionEngine` (sliding
+  windows per IP for port scan / flood), SQLite `EventStore`, CSV/JSON exporter,
+  live events table, status bar, settings, system notifications.
