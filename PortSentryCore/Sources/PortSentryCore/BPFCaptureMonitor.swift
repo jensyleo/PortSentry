@@ -19,7 +19,10 @@ public final class BPFCaptureMonitor: @unchecked Sendable {
     private var running = false
     private var _startupError: String?
 
-    public init() {}
+    /// Diagnostic: report every inbound TCP packet with its flags.
+    private let reportAllTCP: Bool
+
+    public init(reportAllTCP: Bool = false) { self.reportAllTCP = reportAllTCP }
 
     /// Last human-readable startup error (nil if it started fine).
     public var startupError: String? {
@@ -56,11 +59,21 @@ public final class BPFCaptureMonitor: @unchecked Sendable {
             self.logger.info("BPF capture started on \(ifname) (dlt=\(dlt), buf=\(buflen))")
 
             let bufSize = Int(buflen)
+            let tracker = HandshakeTracker()
             let thread = Thread { [weak self] in
                 self?.captureLoop(fd: descriptor, buflen: bufSize,
                                   link: link, localIPs: localIPs,
-                                  continuation: continuation)
+                                  tracker: tracker, continuation: continuation)
             }
+            // Flushes SYNs that never got an answer (firewall drop / stealth).
+            let sweeper = Thread { [weak self] in
+                while self?.lock.withLock({ self?.running ?? false }) == true {
+                    for event in tracker.expire() { continuation.yield(event) }
+                    Thread.sleep(forTimeInterval: 0.25)
+                }
+            }
+            sweeper.name = "com.jensyleo.portsentry.bpf.sweeper"
+            sweeper.start()
             thread.name = "com.jensyleo.portsentry.bpf"
             thread.stackSize = 512 * 1024
             self.lock.withLock { self.thread = thread }
@@ -82,9 +95,9 @@ public final class BPFCaptureMonitor: @unchecked Sendable {
     // MARK: - Capture loop
 
     private func captureLoop(fd: Int32, buflen: Int, link: LinkLayer,
-                             localIPs: Set<String>,
+                             localIPs: Set<String>, tracker: HandshakeTracker,
                              continuation: AsyncStream<IncomingEvent>.Continuation) {
-        let parser = PacketParser(localIPs: localIPs)
+        let parser = PacketParser(localIPs: localIPs, reportAllTCP: reportAllTCP)
         let buffer = UnsafeMutableRawPointer.allocate(byteCount: buflen, alignment: 16)
         defer { buffer.deallocate() }
 
@@ -109,8 +122,17 @@ public final class BPFCaptureMonitor: @unchecked Sendable {
                 guard found == 1, let pktPtr else { break }
 
                 let raw = UnsafeRawBufferPointer(start: pktPtr, count: Int(caplen))
-                if let event = parser.parse(raw, link: link) {
-                    continuation.yield(event)
+                if let response = parser.parseResponse(raw, link: link) {
+                    // Our own SYN+ACK / RST: settle the pending inbound SYN.
+                    if let settled = tracker.resolve(response) { continuation.yield(settled) }
+                } else if let event = parser.parse(raw, link: link) {
+                    // Plain connection attempts wait for our answer; scan probes
+                    // and the diagnostic mode are reported at once.
+                    if reportAllTCP || event.detail != nil || event.proto != .tcp {
+                        continuation.yield(event)
+                    } else {
+                        tracker.track(event)
+                    }
                 }
                 if next <= offset { break }   // anti-loop safeguard
                 offset = next

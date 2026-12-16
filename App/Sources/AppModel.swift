@@ -130,19 +130,29 @@ final class AppModel {
     }
 
     var filteredEvents: [IncomingEvent] {
-        events.filter { event in
+        EventOrdering.forDisplay(events.filter { event in
             guard event.severity >= minimumSeverity else { return false }
             guard !searchText.isEmpty else { return true }
             let q = searchText.lowercased()
             return event.srcIP.lowercased().contains(q)
                 || String(event.dstPort).contains(q)
                 || event.action.rawValue.lowercased().contains(q)
-        }
+        })
     }
 
     // MARK: - Lifecycle
 
+    /// Whether the user wants monitoring on (remembered across launches, so the
+    /// app resumes capturing silently in the background at startup).
+    private static let monitoringWantedKey = "PortSentry.monitoringWanted"
+    private var bootstrapped = false
+    private var reconnectAttempts = 0
+    private var lastStartedAt = Date()
+    private var reconnectTask: Task<Void, Never>?
+
     func bootstrap() async {
+        guard !bootstrapped else { return }
+        bootstrapped = true
         refreshHelperInstalled()
         await requestNotificationPermission()
         do {
@@ -153,11 +163,16 @@ final class AppModel {
         } catch {
             logger.error("Could not initialize the store: \(error.localizedDescription)")
         }
+        // Resume monitoring without showing any window.
+        let wanted = UserDefaults.standard.object(forKey: Self.monitoringWantedKey) as? Bool ?? true
+        if wanted, helperInstalled { start() }
     }
 
     func start() {
         guard let service, !isRunning else { return }
+        UserDefaults.standard.set(true, forKey: Self.monitoringWantedKey)
         isRunning = true
+        lastStartedAt = Date()
         captureError = nil
         consumeTask = Task { [weak self] in
             let stream = await service.start()
@@ -175,12 +190,29 @@ final class AppModel {
     private func onStreamEnded() {
         guard isRunning else { return }   // a user-initiated stop already handled it
         isRunning = false
+        // A connection that held for a while was healthy: its loss starts a fresh series
+        // of reconnect attempts (otherwise a quiet network would exhaust them over a day).
+        if Date().timeIntervalSince(lastStartedAt) > 60 { reconnectAttempts = 0 }
         refreshHelperInstalled()
         captureError = helperInstalled ? "The capture helper is not running." : nil
+        // The helper is installed but the connection dropped (restart, stale
+        // socket): reconnect on our own, a few times, with a short backoff.
+        guard helperInstalled, reconnectAttempts < 5 else { return }
+        reconnectAttempts += 1
+        let delay = Double(reconnectAttempts) * 2
+        reconnectTask?.cancel()
+        reconnectTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled, let self, !self.isRunning else { return }
+            self.consumeTask = nil
+            await self.service?.stop()      // clear the service's "running" flag
+            self.start()
+        }
     }
 
     func stop() {
         guard isRunning else { return }
+        UserDefaults.standard.set(false, forKey: Self.monitoringWantedKey)
         isRunning = false
         consumeTask?.cancel()
         consumeTask = nil
@@ -276,6 +308,7 @@ final class AppModel {
     // MARK: - Ingest
 
     private func ingest(_ event: IncomingEvent) {
+        reconnectAttempts = 0
         events.insert(event, at: 0)
         if events.count > maxInMemory { events.removeLast(events.count - maxInMemory) }
         maybeNotify(event)
@@ -292,8 +325,24 @@ final class AppModel {
     /// + burst guard). Every event is recorded regardless.
     private var gate = NotificationGate()
 
+    // Per-kind on/off switches (Settings ▸ Notifications).
+    var enabledKinds: [String: Bool] = {
+        UserDefaults.standard.dictionary(forKey: "PortSentry.enabledKinds") as? [String: Bool] ?? [:]
+    }() {
+        didSet { UserDefaults.standard.set(enabledKinds, forKey: "PortSentry.enabledKinds") }
+    }
+
+    func isEnabled(_ kind: NotificationKind) -> Bool { enabledKinds[kind.rawValue] ?? true }
+    func setEnabled(_ kind: NotificationKind, _ on: Bool) { enabledKinds[kind.rawValue] = on }
+
+    /// Shows a real notice for a made-up event, exactly as a live one would look.
+    /// Not stored, not counted by the rules, shown even if its kind is switched off.
+    func previewNotification(_ event: IncomingEvent, notes: [String] = []) {
+        present(event, notes: notes)
+    }
+
     private func maybeNotify(_ event: IncomingEvent) {
-        guard config.notificationsEnabled else { return }
+        guard config.notificationsEnabled, isEnabled(NotificationKind.of(event)) else { return }
         let decision = gate.evaluate(event, rules: config.notificationRules)
         guard decision.shouldNotify else { return }
 
@@ -308,12 +357,25 @@ final class AppModel {
     }
 
     /// Presents an alert in the chosen style (no cooldown — callers apply it).
+    /// Icon state for a TCP notice: the real handshake answer when the helper
+    /// reported one (SYN+ACK accepted; RST or silence not), otherwise the old
+    /// approximation (something listens on the port). `nil` for non-TCP.
+    static func tcpAccepted(_ event: IncomingEvent) -> Bool? {
+        guard event.proto == .tcp else { return nil }
+        switch event.action {
+        case .accepted: return true
+        case .rejected, .unanswered: return false
+        default: return event.processName != nil
+        }
+    }
+
     private func present(_ event: IncomingEvent, notes: [String] = []) {
         switch alertStyle {
         case .banner:
             let title = "\(title(for: event)) · \(subtitle(for: event))"
             let subject = "\(event.srcIP)|\(event.dstPort)|\(event.proto.rawValue)"
-            alerts.show(title: title, body: (bodyLines(for: event) + notes).joined(separator: "\n"), subject: subject, severity: event.severity)
+            alerts.show(title: title, body: (bodyLines(for: event) + notes).joined(separator: "\n"), subject: subject, kind: NotificationKind.of(event),
+                        accepted: Self.tcpAccepted(event))
         case .system:
             presentSystem(event, notes: notes)
         }
@@ -424,6 +486,9 @@ final class AppModel {
             return "State: \(event.action.rawValue)"
         case .action:
             return "Action: \(event.decision.rawValue)"
+        case .flags:
+            guard let flags = event.tcpFlags else { return nil }
+            return "TCP flags: \(flags)"
         }
     }
 

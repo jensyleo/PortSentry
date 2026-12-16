@@ -12,6 +12,9 @@ import OSLog
 //   --uid <n>          UID owner of the socket (only that user can connect).
 //   --interface <if>   Interface to capture (default: default route).
 
+// A client that disconnects mid-write must not terminate the daemon (SIGPIPE).
+signal(SIGPIPE, SIG_IGN)
+
 let logger = Logger(subsystem: "com.jensyleo.portsentry", category: "daemon")
 
 func argValue(_ name: String) -> String? {

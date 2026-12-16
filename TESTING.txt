@@ -2,7 +2,7 @@ PortSentry — manual test plan (Phase 1: inbound TCP only)
 ==========================================================
 
 Scope: Phase 1 reports ONLY inbound TCP connection attempts (SYN without ACK)
-toward any port. UDP and ICMP are deliberately NOT reported yet, so tests that
+and TCP scan probes (impossible flag combinations) toward any port. UDP and ICMP are deliberately NOT reported yet, so tests that
 send UDP / ping must produce NO event (see section D).
 
 Setup
@@ -41,8 +41,31 @@ B3. Closed port: from the other host  nc -z <MAC-IP> 9999 (nothing listening)
 B4. Port scan style: from the other host  nc -z <MAC-IP> 20-30
     → one table row per probed port (each SYN is recorded). Notifications are
     limited by the repeat cooldown and the burst guard — see F6 and F6b.
+B4b. Other ports: from the other host probe a spread of well-known ports, one
+    at a time:  for p in 21 23 25 53 80 110 143 443 445 993 3306 3389 5432 \
+    5900 8080 8443; do nc -z -w1 <MAC-IP> $p; done
+    → one row per port, Destination port exactly as probed, Source = other
+    host, Flags = SYN. Service column names the well-known ones (FTP, Telnet,
+    SMTP, HTTP, HTTPS, SMB, MySQL, RDP, VNC…).
+B4c. Standard port scan (connect scan): from the other host
+    nmap -sT -p 1-1024 <MAC-IP>   (or  nc -z <MAC-IP> 1-1024 )
+    → one row per probed port, in increasing port order, every row Flags =
+    SYN, Proto TCP, State Attempt; the table stays responsive.
+B4d. Half-open scan: nmap -sS -p 1-1024 <MAC-IP> (needs root on the other
+    host) → same rows as B4c; Flags = SYN (the scanner never completes the
+    handshake).
+B4e. Insistent attempts at ONE port: from the other host run 30 attempts:
+    for i in $(seq 30); do nc -z -w1 <MAC-IP> 22; done
+    → every attempt is a table row (30 rows, same Destination port 22,
+    different Source ports); the notification gate sends far fewer
+    notifications (see F6, F6b) and the next one says "+N repeats".
+B4f. Same test with a closed port (e.g. 9999) and with a listening one
+    (nc -l 8080 on the Mac) → identical behaviour; a Process appears only
+    for the listening port.
 B5. IPv6 (if available): connect to the Mac's IPv6 address → event with an
     IPv6 source; IP category correct (LAN / Link-local / Public).
+B5b. Source column shows "ip:port"; IPv6 sources are shown in brackets
+    ([2001:db8::1]:51234).
 B6. Direction sanity: Source is ALWAYS the remote host and Destination port is
     the port targeted on this Mac — never the reverse.
 
@@ -140,6 +163,103 @@ J1. Another process (e.g. a small script using the socket) cannot read events:
       nc -U /var/run/portsentry.sock     → connection is refused / closed.
 J2. The app itself never runs as root (Activity Monitor: user = you).
 
+K. TCP flags and scan probes
+----------------------------
+The Flags column (and "TCP flags" notification field, and tcp_flags CSV
+column) shows which TCP flags were set on the captured packet. In normal
+mode only connection attempts (SYN, no ACK) and impossible-flag probes are
+recorded; replies and mid-connection packets are ignored on purpose.
+
+K1. Plain connect: nc -z <MAC-IP> 22 from the other host → Flags = SYN,
+    severity info, no probe detail.
+K2. ECN-capable client (many modern stacks send SYN+ECE+CWR) → still a
+    normal attempt; Flags shows the extra ECE/CWR names, severity info.
+K3. NULL scan: nmap -sN -p 20-30 <MAC-IP> → rows with Flags = NONE, severity
+    warning, tooltip/detail "Scan probe: NULL scan (no flags)".
+K4. FIN scan: nmap -sF -p 20-30 <MAC-IP> → Flags = FIN, warning,
+    "Scan probe: FIN scan (FIN without ACK)".
+K5. XMAS scan: nmap -sX -p 20-30 <MAC-IP> → Flags = FIN+PSH+URG, warning,
+    "Scan probe: XMAS scan (FIN+PSH+URG)".
+K6. Other impossible combinations (SYN+FIN, SYN+RST), if you can craft them
+    (e.g. hping3 -S -F <MAC-IP> -p 80) → warning rows named accordingly.
+K7. Handshake traffic must NOT appear: open a normal connection from the
+    other host to a listening port (nc <MAC-IP> 8080, type a line, close it)
+    → exactly ONE row (the initial SYN). No SYN+ACK, ACK, PSH+ACK, FIN+ACK or
+    RST rows.
+K8. Notifications: with "TCP flags" enabled in Settings ▸ Notifications ▸ Details shown, a
+    banner includes a "TCP flags: SYN" line; disabled → the line is omitted.
+K9. Export CSV/JSON → the tcp_flags column / field is present and matches
+    the table; old rows (recorded before this feature) show an empty value.
+K10. Diagnostic capture (optional, terminal): on the Mac run
+      sudo .build/debug/pscapture --all
+    and repeat K7 → the log lists every packet with its flags
+    (SYN, SYN+ACK, ACK, PSH+ACK, FIN+ACK…), which confirms what the app
+    deliberately hides.
+K11. After updating the app, Settings ▸ Capture offers "Update helper…"
+    (capture logic lives in the daemon); K3–K5 only work after the update.
+
+L. Window, Dock and menu-bar behaviour
+--------------------------------------
+L1. Settings ▸ General ▸ Icon = Both: Dock icon and menu-bar icon are shown;
+    the menu-bar icon is the Port Sentry app icon (not a generic glyph).
+L2. ⌘W (or the red button) hides the window; monitoring keeps running and
+    events keep arriving. Both: the Dock icon stays; clicking it, or the
+    menu-bar item ▸ Show Port Sentry, brings the window back.
+L3. Icon = Dock only: no menu-bar icon; ⌘W hides the window; clicking the Dock
+    icon reopens it.
+L4. Icon = Menu bar only: ⌘W hides the window AND the Dock icon disappears;
+    the menu-bar item ▸ Show Port Sentry reopens it (Dock icon returns while
+    the window is open).
+L5. Icon = No icon: no Dock, no menu-bar item; ⌘W hides the window; relaunching
+    the app from Finder reopens the single window.
+L6. Switching between the four modes takes effect immediately, without
+    restarting, and the choice persists after quitting and relaunching.
+L7. ⌘Q quits the app; ⌘W never quits it.
+L8. Silent launch: quit and start the app (Finder, Login Item or  open -a
+    PortSentry ). NO window appears; only the configured icon(s) show up
+    (Dock, menu bar, both, or none). Repeat for every icon mode.
+L9. The window appears only when the app is launched again, the Dock icon is
+    clicked, or the menu-bar item ▸ Show Port Sentry is chosen.
+L10. Monitoring resumes by itself at launch when the helper is installed
+    (status "Monitor active" once the window is opened) unless it was
+    stopped manually before quitting; a manual Stop is remembered.
+
+M. Notifications, Preview and Appearance tabs
+M1. Settings ▸ Notifications lists two notices (Inbound connection attempt,
+    Scan probe). Switching one off stops its banners; the events are still
+    recorded in the table.
+M2. Icon picker: choose a suggestion, then "Symbol by Name…" with a valid SF
+    Symbol, then "Use the Default". Banners and Preview use the chosen icon.
+    "Restore Default Icons" resets both.
+M3. "Details shown": toggling and dragging fields changes the banner content;
+    "Reset details to defaults" restores them. Alerts no longer lists fields.
+M4. Settings ▸ Preview: every button shows a real banner (connection: Normal,
+    Closed port, With repeats, After a burst; probes: NULL, FIN, XMAS,
+    SYN+FIN). Nothing is added to the table or counted by the repeat cooldown
+    or burst guard; it works even if the notice is switched off.
+M5. The pencil next to a Preview row opens the Notifications tab.
+M6. Settings ▸ Appearance: the theme preview and the per-module list show Port
+    Sentry notices (SSH / HTTPS / NULL scan), not hardware samples.
+M7. Settings and About show a Done button (bottom right). Done, Return and Esc
+    close the window; the red button still works. Help behaves the same.
+M8. Helper restart: with the app running and monitoring, restart the helper (Settings >
+    Capture, Update helper, or: sudo launchctl kickstart -k system/com.jensyleo.portsentry.helper).
+    Within ~10 seconds the app reconnects by itself; a new connection attempt from the
+    other host then appears in the table WITHOUT relaunching the app.
+
 Result summary
 --------------
 Total PASS: ___   FAIL: ___   Notes:
+
+N. TCP notice icons
+N1. Settings > Notifications: the default icon of both kinds is the new TCP shield (no SF Symbol).
+N2. Preview tab: "Inbound connection" with a listening process shows the green-check icon; without a process, the red-cross icon.
+N3. From another Mac: nc -z <this Mac> 22 (Remote Login on) -> banner with the check icon; nc -z <this Mac> 9999 -> banner with the cross icon.
+N4. Scan probe (nmap -sN) -> cross icon on closed ports; no extra warning badge on top of the icon.
+N5. Pick an SF Symbol for a kind -> the chosen symbol replaces the artwork; "Use the Default" brings it back.
+
+O. Real handshake state (requires the helper reinstalled)
+ O1. From another Mac: nc -z <Mac> 8000 with something listening -> state "Accepted", green check.
+ O2. nc -z <Mac> 9999 (closed) -> state "Rejected", red cross.
+ O3. Enable stealth mode (System Settings > Network > Firewall > Options) and probe a closed port -> after ~1.5 s state "No response".
+ O4. nc -z <Mac> 8001 while the listener is re-opening (loop of nc -l) -> still "Accepted" or "Rejected", never a wrong green.

@@ -10,9 +10,9 @@ struct PortSentryApp: App {
         Window("Port Sentry", id: "main") {
             ContentView()
                 .environment(appDelegate.model)
-                .task { await appDelegate.model.bootstrap() }
                 .frame(minWidth: 820, minHeight: 480)
         }
+        .restorationBehavior(.disabled)
         .windowResizability(.contentMinSize)
         .commands {
             CommandGroup(replacing: .newItem) {}
@@ -44,10 +44,23 @@ struct PortSentryApp: App {
     }
 }
 
+/// Lets the AppDelegate open SwiftUI windows even though the main window is
+/// not created at launch (menu commands are built with the app's menu).
+@MainActor
+enum WindowBridge {
+    static var model: AppModel?
+    static func install(_ open: OpenWindowAction) {
+        guard let model else { return }
+        model.openMainWindow = { open(id: "main") }
+        model.openAuxiliaryWindow = { open(id: $0) }
+    }
+}
+
 private struct AboutMenuButton: View {
     @Environment(\.openWindow) private var openWindow
     var body: some View {
         Button("About Port Sentry") { openWindow(id: "about") }
+            .onAppear { WindowBridge.install(openWindow) }
     }
 }
 

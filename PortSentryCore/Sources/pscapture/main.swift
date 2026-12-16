@@ -9,9 +9,13 @@ import PortSentryCore
 // Optional argument: interface name (e.g. en0). Without it, the default-route
 // interface is used.
 
-let interface: String? = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : nil
+// Options:  --all   print EVERY inbound TCP packet with its flags (SYN, SYN+ACK,
+//                   ACK, FIN, RST…), for diagnosing scans and handshakes.
+let arguments = Array(CommandLine.arguments.dropFirst())
+let showAll = arguments.contains("--all")
+let interface: String? = arguments.first { !$0.hasPrefix("--") }
 
-let monitor = BPFCaptureMonitor()
+let monitor = BPFCaptureMonitor(reportAllTCP: showAll)
 let stream = monitor.start(interface: interface)
 
 // Give startup a moment to detect permission errors.
@@ -23,7 +27,8 @@ if let error = monitor.startupError {
 
 let ifaceName = interface ?? NetworkInterface.defaultName()
 print("Capturing inbound attempts on \(ifaceName). Ctrl-C to exit.\n")
-print("TIME      PROTO  SOURCE                      →  DESTINATION")
+print(showAll ? "TIME      PROTO  SOURCE                      →  DESTINATION            FLAGS"
+                : "TIME      PROTO  SOURCE                      →  DESTINATION")
 
 let formatter = DateFormatter()
 formatter.dateFormat = "HH:mm:ss"
@@ -35,6 +40,7 @@ for await event in stream {
     var line = "\(time)  \(event.proto.rawValue.padding(toLength: 5, withPad: " ", startingAt: 0))  "
         + src.padding(toLength: 26, withPad: " ", startingAt: 0)
         + "→  \(dst)  [\(event.action.rawValue)]"
+    if let flags = event.tcpFlags { line += "  flags=\(flags)" }
     if let detail = event.detail { line += "  \(detail)" }
     print(line)
 }

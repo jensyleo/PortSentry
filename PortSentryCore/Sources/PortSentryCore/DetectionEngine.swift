@@ -68,7 +68,7 @@ public actor DetectionEngine {
         switch event.action {
         case .blocked, .portScan, .flood:
             return .critical
-        case .attempt, .connected, .refused:
+        case .attempt, .connected, .refused, .accepted, .rejected, .unanswered:
             return config.sensitivePorts.contains(event.dstPort) ? .warning : .info
         }
     }
