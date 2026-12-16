@@ -28,7 +28,7 @@ port. UDP and ICMP are parked for a later phase.
 
 | Component | State |
 |---|---|
-| `PortSentryCore` — engine (model, packet parser, BPF capture, SQLite store, IPC) | ✅ Done, 59 unit tests green |
+| `PortSentryCore` — engine (model, packet parser, BPF capture, SQLite store, IPC) | ✅ Done, 67 unit tests green |
 | `portsentryd` — privileged capture daemon (root, via LaunchDaemon) | ✅ Done |
 | `pscapture` — headless diagnostic CLI | ✅ Done |
 | SwiftUI app (live table, status, filters, settings, CSV/JSON export, notifications) | ✅ Done |
@@ -42,7 +42,7 @@ For every inbound attempt, PortSentry enriches the raw packet with:
 
 - Source IP · Source port · Destination IP · Destination port
 - Protocol (TCP; UDP / ICMP in a later phase)
-- Timestamp · Direction · Event state
+- Timestamp · Direction · **Event state** — *Accepted* (this Mac answered SYN+ACK), *Rejected* (answered RST) or *No response* (no answer: firewall drop or stealth mode)
 - **Service name** for the destination port (e.g. `SSH`, `HTTPS`)
 - **Reverse-DNS host** for the source IP (resolved asynchronously, cached)
 - **Source IP category** (LAN, Loopback, Link-local, Multicast, Public, …)
@@ -241,7 +241,7 @@ The `/dev/bpf*` devices return to `root:wheel 0600` on the next boot.
   CSV/JSON export, privileged helper with in-app install/update/uninstall,
   Dock/menu-bar/no-icon modes, app icon.
 - **Next:** UDP and ICMP support, detection engine (port scan / flood),
-  connection-state classification (accepted / refused), firewall-block events,
+  firewall-block events,
   live-configurable capture interface.
 - **Later:** statistics & charts, whitelists/blacklists, whois, threat intel,
   rich non-native notifications.

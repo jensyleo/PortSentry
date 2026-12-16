@@ -6,6 +6,8 @@ All notable changes to **PortSentry**. Format based on
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-16
+
 ### Fixed
 - The helper no longer dies with SIGPIPE when a client disconnects while it is writing (it was restarted by launchd each time the app was relaunched or lost its connection). SIGPIPE is ignored and client sockets use SO_NOSIGPIPE.
 
