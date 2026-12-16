@@ -10,7 +10,8 @@ packages:
   PortSentryCore:
     path: PortSentryCore
   SignalCore:
-    path: ../SignalCore   # TODO before publishing: back to url + from: 1.1.0 (needs the SignalCore release)
+    url: https://github.com/jensyleo/SignalCore.git
+    from: 1.1.0
 
 targets:
   PortSentry:
