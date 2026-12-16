@@ -5,10 +5,12 @@ import PortSentryCore
 
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
+    @State private var tab = "general"
 
     var body: some View {
         @Bindable var model = model
-        TabView {
+        VStack(spacing: 0) {
+        TabView(selection: $tab) {
             // MARK: General
             Form {
                 Section("Icon") {
@@ -46,6 +48,7 @@ struct SettingsView: View {
             }
             .formStyle(.grouped)
             .tabItem { Label("General", systemImage: "gearshape") }
+            .tag("general")
 
             // MARK: Capture
             Form {
@@ -92,6 +95,7 @@ struct SettingsView: View {
             }
             .formStyle(.grouped)
             .tabItem { Label("Capture", systemImage: "dot.radiowaves.left.and.right") }
+            .tag("capture")
 
             // MARK: Alerts
             List {
@@ -142,31 +146,32 @@ struct SettingsView: View {
                     Text("A connection repeated inside the interval, and anything over the burst limit (e.g. a port scan), is recorded in the table but not notified; the next notification says how many were held back.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                Section("Fields shown (drag to reorder)") {
-                    ForEach($model.notificationFields) { $setting in
-                        Toggle(setting.field.label, isOn: $setting.enabled)
-                    }
-                    .onMove { indices, newOffset in
-                        model.notificationFields.move(fromOffsets: indices, toOffset: newOffset)
-                    }
-                }
-                Section {
-                    Button("Reset fields to defaults") { model.resetNotificationFields() }
-                    Text("The title always shows the protocol and service/port; the subtitle shows the source host or IP. Protocol and Direction are off by default to avoid repeating the title. Host is hidden when it equals the source IP.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
             }
             .tabItem { Label("Alerts", systemImage: "bell") }
+            .tag("alerts")
 
             // MARK: Appearance (SignalCore banners)
             BannerAppearanceView(
                 store: model.alerts.appearance,
                 themes: model.alerts.themes,
+                moduleNames: [AlertCenter.category.rawValue],
+                samples: AlertCenter.appearanceSamples,
                 showTest: { model.sendTestNotification() }
             )
             .tabItem { Label("Appearance", systemImage: "paintbrush") }
+            .tag("appearance")
+
+            NotificationsSettingsView(onShowPreview: { tab = "preview" })
+                .tabItem { Label("Notifications", systemImage: "bell.badge") }
+                .tag("notifications")
+
+            NotificationPreviewView(editIcons: { tab = "notifications" })
+                .tabItem { Label("Preview", systemImage: "eye") }
+                .tag("preview")
         }
-        .frame(width: 560, height: 560)
+        DoneFooter()
+        }
+        .frame(width: 600, height: 650)
     }
 
     private var helperStatusText: String {

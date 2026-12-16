@@ -6,6 +6,49 @@ All notable changes to **PortSentry**. Format based on
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-16
+
+### Fixed
+- The helper no longer dies with SIGPIPE when a client disconnects while it is writing (it was restarted by launchd each time the app was relaunched or lost its connection). SIGPIPE is ignored and client sockets use SO_NOSIGPIPE.
+
+### Changed
+- Accepted vs rejected is now read from the real handshake: the helper also captures the packets this Mac sends, pairing each inbound SYN with its SYN+ACK (Accepted), RST (Rejected) or silence after 1.5 s (No response, e.g. firewall drop or stealth mode). This replaces the "is a process listening?" guess, which missed ports that were re-opening or blocked by the firewall. Retransmitted SYNs collapse into one row. Needs the helper reinstalled (Settings > Helper).
+
+### Added
+- TCP notices now use dedicated icons: accepted (something was listening on the port) or rejected (closed port), shown in banners, the Preview tab and the Notifications tab. UDP/ICMP icons and per-interface badges are drawn but not wired yet.
+
+
+### Added — 2026-12-11 · TCP flags, scan-probe detection and Notifications/Preview tabs
+- **TCP flags** are captured and shown (SYN, ACK, RST…): new *Flags* column,
+  a "TCP flags" notification field, and a `tcp_flags` column in the database
+  and CSV export. Source IP and source port are merged into one *Source* column.
+- **Scan probes** are detected and reported as warnings: NULL, XMAS
+  (FIN+PSH+URG), FIN without ACK, SYN+FIN and SYN+RST. `pscapture --all`
+  prints every TCP packet for diagnostics.
+- **Settings ▸ Notifications**: per-notice on/off (inbound connection, scan
+  probe), custom icon per notice (suggestions, SF Symbol by name, restore
+  defaults) and the details-shown list (moved from Alerts).
+- **Settings ▸ Preview**: buttons that show real banners (normal, closed
+  port, repeats, burst, NULL / FIN / XMAS / SYN+FIN probes) without recording
+  anything or touching the notification rules.
+- **Settings ▸ Appearance** previews use Port Sentry notices.
+- Menu-bar item uses the app icon. ⌘W hides the window; the Dock icon is
+  dropped only in menu-bar-only / no-icon modes.
+- **Silent launch**: no window at start, only the configured icon(s); the
+  window opens when the app is launched again or an icon is used. Monitoring
+  resumes by itself unless it was stopped manually.
+- The helper connection is watched and re-established automatically. Fixed along the way: when
+  the helper restarted (for example after a network change) the app kept saying "Monitor active"
+  but received nothing until it was relaunched; the event stream now ends when the helper
+  connection is lost, so the app reconnects on its own.
+- Events that arrive in the same second are listed by destination port, so a port scan reads
+  20, 21, 22… instead of the scanner's random probing order (newest second still on top;
+  exports keep arrival order).
+- **Done button and Esc** in Settings and About (Help already had them): Return or
+  Done closes the window, Esc does the same.
+- Six protocol notice icons (TCP / UDP / ICMP, accepted / rejected) as
+  placeholder artwork, not wired to notices yet.
+
 ### Changed — 2026-12-10 · Test plan matches the current app
 - `TESTING.txt`: the uninstall test (I3) now covers the three options (App and
   Helper, App Only, Helper Only), and the port-scan test (B4) points to the

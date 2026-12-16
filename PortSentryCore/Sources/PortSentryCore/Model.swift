@@ -35,6 +35,12 @@ public enum EventAction: String, Sendable, Codable, CaseIterable {
     case portScan = "Port Scan"
     /// Derived alert: connection flood.
     case flood = "Flood"
+    /// This machine answered the SYN with SYN+ACK: the port accepted it.
+    case accepted = "Accepted"
+    /// This machine answered the SYN with RST: nothing listens there.
+    case rejected = "Rejected"
+    /// This machine sent no answer at all (firewall drop / stealth mode).
+    case unanswered = "No response"
 }
 
 /// Severity for presentation and filtering.
@@ -102,6 +108,9 @@ public struct IncomingEvent: Sendable, Identifiable, Codable, Hashable {
     public let ipCategory: String?
     /// Decision applied to the connection.
     public let decision: Decision
+    /// TCP flags set on the captured packet, e.g. "SYN" or "FIN+PSH+URG".
+    /// `nil` for non-TCP events.
+    public let tcpFlags: String?
 
     public init(
         id: UUID = UUID(),
@@ -122,7 +131,8 @@ public struct IncomingEvent: Sendable, Identifiable, Codable, Hashable {
         pid: Int? = nil,
         user: String? = nil,
         ipCategory: String? = nil,
-        decision: Decision = .logged
+        decision: Decision = .logged,
+        tcpFlags: String? = nil
     ) {
         self.id = id
         self.timestamp = timestamp
@@ -143,6 +153,20 @@ public struct IncomingEvent: Sendable, Identifiable, Codable, Hashable {
         self.user = user
         self.ipCategory = ipCategory
         self.decision = decision
+        self.tcpFlags = tcpFlags
+    }
+
+    /// Returns a copy whose state (and optionally detail) were settled once the
+    /// handshake answer — or the lack of one — is known. Keeps the same id.
+    public func resolved(action: EventAction, detail: String? = nil) -> IncomingEvent {
+        IncomingEvent(
+            id: id, timestamp: timestamp, srcIP: srcIP, srcPort: srcPort,
+            dstIP: dstIP, dstPort: dstPort, proto: proto, action: action,
+            severity: severity, source: source, detail: detail ?? self.detail,
+            direction: direction, service: service, hostname: hostname,
+            processName: processName, pid: pid, user: user, ipCategory: ipCategory,
+            decision: decision, tcpFlags: tcpFlags
+        )
     }
 
     /// Returns a copy with enrichment fields overridden (keeps the same id).
@@ -164,7 +188,8 @@ public struct IncomingEvent: Sendable, Identifiable, Codable, Hashable {
             pid: pid ?? self.pid,
             user: user ?? self.user,
             ipCategory: ipCategory ?? self.ipCategory,
-            decision: decision
+            decision: decision,
+            tcpFlags: tcpFlags
         )
     }
 }

@@ -15,6 +15,7 @@ enum NotificationField: String, Codable, CaseIterable, Identifiable {
     case process
     case state
     case action
+    case flags
 
     var id: String { rawValue }
 
@@ -33,6 +34,7 @@ enum NotificationField: String, Codable, CaseIterable, Identifiable {
         case .process:         return "Process (name / PID / user)"
         case .state:           return "State"
         case .action:          return "Action"
+        case .flags:           return "TCP flags"
         }
     }
 }
@@ -62,6 +64,7 @@ enum NotificationSettings {
         .init(field: .proto, enabled: true),
         .init(field: .destinationIP, enabled: true),
         .init(field: .sourcePort, enabled: true),
+        .init(field: .flags, enabled: true),
     ]
 
     /// Merges saved settings with the full field list, so newly added fields

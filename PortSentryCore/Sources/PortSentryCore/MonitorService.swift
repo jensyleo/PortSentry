@@ -15,7 +15,7 @@ public actor MonitorService {
 
     private let logger = Logger(subsystem: "com.jensyleo.portsentry", category: "service")
 
-    private let client = HelperClient()
+    private let client: HelperClient
     private let store: EventStore
     private let reverseDNS = ReverseDNS()
 
@@ -25,9 +25,10 @@ public actor MonitorService {
 
     private var outContinuation: AsyncStream<IncomingEvent>.Continuation?
 
-    public init(config: MonitorConfiguration, store: EventStore) {
+    public init(config: MonitorConfiguration, store: EventStore, client: HelperClient = HelperClient()) {
         self.config = config
         self.store = store
+        self.client = client
     }
 
     public var isRunning: Bool { running }
@@ -44,10 +45,24 @@ public actor MonitorService {
             for await event in captureStream {
                 await self?.handle(event)
             }
+            await self?.captureEnded()
         }
 
         logger.info("MonitorService started (helper)")
         return stream
+    }
+
+    /// The helper connection ended on its own (daemon restarted, socket replaced, helper
+    /// stopped). Ends the outgoing stream too, so whoever consumes it learns that
+    /// monitoring is no longer live and can reconnect, instead of showing "active" forever.
+    private func captureEnded() {
+        guard running else { return }   // a deliberate stop() already finished everything
+        running = false
+        client.stop()
+        captureTask = nil
+        outContinuation?.finish()
+        outContinuation = nil
+        logger.notice("Helper connection lost; MonitorService ended")
     }
 
     public func stop() {

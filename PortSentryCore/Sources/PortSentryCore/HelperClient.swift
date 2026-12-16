@@ -96,7 +96,23 @@ public final class HelperClient: @unchecked Sendable {
         var buffer = [UInt8](repeating: 0, count: bufSize)
         var pending = Data()
 
+        // Watchdog: the daemon recreates its socket file when it restarts. If the
+        // file we connected to is gone or replaced, this connection is stale
+        // (it would look "active" but never deliver anything) — end the stream
+        // so the app reconnects.
+        let connectedInode = Self.inode(of: path)
+
         while lock.withLock({ running }) {
+            var pfd = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+            let ready = poll(&pfd, 1, 3000)
+            if ready == 0 {
+                if Self.inode(of: path) != connectedInode {
+                    logger.notice("Helper socket was replaced; closing the stale connection")
+                    break
+                }
+                continue
+            }
+            if ready < 0 { if errno == EINTR { continue }; break }
             let n = read(fd, &buffer, bufSize)
             if n <= 0 { break }
             pending.append(contentsOf: buffer[0..<n])
@@ -112,6 +128,11 @@ public final class HelperClient: @unchecked Sendable {
             }
         }
         continuation.finish()
+    }
+
+    private static func inode(of path: String) -> UInt64? {
+        var st = stat()
+        return stat(path, &st) == 0 ? UInt64(st.st_ino) : nil
     }
 
     private func setError(_ message: String) {

@@ -32,5 +32,6 @@ struct AboutView: View {
         }
         .padding(32)
         .frame(width: 460)
+        .safeAreaInset(edge: .bottom, spacing: 0) { DoneFooter() }
     }
 }

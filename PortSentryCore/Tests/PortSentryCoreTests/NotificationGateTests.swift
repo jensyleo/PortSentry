@@ -75,4 +75,20 @@ struct NotificationGateTests {
         #expect(gate.evaluate(event(port: 80), rules: rules, now: t0).verdict == .filtered)
         #expect(gate.evaluate(event(port: 22), rules: rules, now: t0).shouldNotify)
     }
+
+    @Test("30 insistent attempts at one port: one notice, the rest held back, then \"+N repeats\"")
+    func insistentAttempts() {
+        var gate = NotificationGate()
+        let rules = NotificationRules(cooldownSeconds: 3, burstLimit: 0)
+        var notified = 0
+        for i in 0..<30 {
+            // 30 attempts spread over 2.9 s — all inside one cooldown window
+            let d = gate.evaluate(event(port: 9999), rules: rules, now: t0.addingTimeInterval(Double(i) * 0.1))
+            if d.verdict == .notify { notified += 1 }
+        }
+        #expect(notified == 1)
+        let next = gate.evaluate(event(port: 9999), rules: rules, now: t0.addingTimeInterval(3.5))
+        #expect(next.verdict == .notify)
+        #expect(next.repeatsHeldBack == 29)
+    }
 }

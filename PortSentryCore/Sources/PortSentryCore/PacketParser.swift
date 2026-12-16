@@ -8,6 +8,17 @@ public enum LinkLayer: Sendable {
     case raw        // DLT_RAW: the packet starts directly at the IP header
 }
 
+/// How this machine answered an inbound TCP connection attempt.
+public struct TCPResponse: Sendable, Equatable {
+    public enum Kind: Sendable { case accepted, rejected }
+    /// The host that sent the SYN (the destination of our answer).
+    public let remoteIP: String
+    public let remotePort: Int
+    /// The local port that was targeted (the source of our answer).
+    public let localPort: Int
+    public let kind: Kind
+}
+
 /// Converts a raw packet (link layer + IP + TCP/UDP) into an `IncomingEvent`.
 /// It is **pure and stateless**: it never touches `/dev/bpf`, so it can be
 /// tested with hand-crafted bytes.
@@ -36,13 +47,18 @@ public struct PacketParser: Sendable {
     /// parsing below is kept and unit-tested so it can be re-enabled by passing
     /// `allProtocols`.
     public let reportedProtocols: Set<UInt8>
+    /// Diagnostic only: report every inbound TCP packet (any flags) instead of
+    /// just connection attempts and probes. Used by `pscapture --all`.
+    public let reportAllTCP: Bool
 
     /// TCP + UDP + ICMPv4 + ICMPv6 (for tests / future phases).
     public static let allProtocols: Set<UInt8> = [6, 17, 1, 58]
 
-    public init(localIPs: Set<String> = [], reportedProtocols: Set<UInt8> = [6]) {
+    public init(localIPs: Set<String> = [], reportedProtocols: Set<UInt8> = [6],
+                reportAllTCP: Bool = false) {
         self.localIPs = localIPs
         self.reportedProtocols = reportedProtocols
+        self.reportAllTCP = reportAllTCP
     }
 
     public func parse(_ pkt: UnsafeRawBufferPointer, link: LinkLayer, now: Date = Date()) -> IncomingEvent? {
@@ -52,6 +68,49 @@ public struct PacketParser: Sendable {
         case 6: return parseIPv6(pkt, ipOffset: ipOffset, now: now)
         default: return nil
         }
+    }
+
+    /// Parses a packet **sent by this machine** and, if it answers an inbound
+    /// TCP connection attempt, says how: SYN+ACK (accepted) or RST (rejected).
+    /// Everything else (including packets from other hosts) returns `nil`.
+    public func parseResponse(_ pkt: UnsafeRawBufferPointer, link: LinkLayer) -> TCPResponse? {
+        guard let (ipOffset, version) = ipStart(pkt, link: link) else { return nil }
+        let src: String, dst: String, proto: UInt8, transport: Int
+        switch version {
+        case 4:
+            guard pkt.count >= ipOffset + 20 else { return nil }
+            let ihl = Int(pkt[ipOffset] & 0x0F) * 4
+            guard ihl >= 20, pkt.count >= ipOffset + ihl else { return nil }
+            proto = pkt[ipOffset + 9]
+            src = ipv4String(pkt, ipOffset + 12)
+            dst = ipv4String(pkt, ipOffset + 16)
+            transport = ipOffset + ihl
+        case 6:
+            guard pkt.count >= ipOffset + 40 else { return nil }
+            proto = pkt[ipOffset + 6]
+            src = ipv6String(pkt, ipOffset + 8)
+            dst = ipv6String(pkt, ipOffset + 24)
+            transport = ipOffset + 40
+        default: return nil
+        }
+        guard proto == 6, localIPs.contains(src), !isLocalOrLoopback(dst),
+              pkt.count >= transport + 14 else { return nil }
+        let flags = pkt[transport + 13]
+        let kind: TCPResponse.Kind
+        if flags & Self.rst != 0 {
+            kind = .rejected
+        } else if flags & Self.syn != 0, flags & Self.ack != 0 {
+            kind = .accepted
+        } else {
+            return nil
+        }
+        return TCPResponse(remoteIP: dst, remotePort: Int(be16(pkt, transport + 2)),
+                           localPort: Int(be16(pkt, transport)), kind: kind)
+    }
+
+    /// Convenience for tests: parse a response from a byte array.
+    public func parseResponse(bytes: [UInt8], link: LinkLayer) -> TCPResponse? {
+        bytes.withUnsafeBytes { parseResponse($0, link: link) }
     }
 
     /// Convenience for tests: parse from a byte array.
@@ -121,12 +180,25 @@ public struct PacketParser: Sendable {
         case 6: // TCP
             guard pkt.count >= transportOffset + 14 else { return nil }
             let flags = pkt[transportOffset + 13]
-            let syn = (flags & 0x02) != 0
-            let ack = (flags & 0x10) != 0
-            guard syn && !ack else { return nil }   // inbound connection attempts only
             let srcPort = Int(be16(pkt, transportOffset))
             let dstPort = Int(be16(pkt, transportOffset + 2))
-            return event(srcIP, srcPort, dstIP, dstPort, .tcp, now)
+            let names = Self.flagNames(flags)
+
+            if reportAllTCP {
+                // Diagnostic mode: every inbound TCP packet, flags shown as-is.
+                return event(srcIP, srcPort, dstIP, dstPort, .tcp, now, tcpFlags: names,
+                             detail: Self.probeKind(flags).map { "Scan probe: \($0)" })
+            }
+            // A scan probe: flag combinations that never occur in a real
+            // connection (NULL, XMAS, FIN without ACK, SYN+FIN, SYN+RST).
+            if let probe = Self.probeKind(flags) {
+                return event(srcIP, srcPort, dstIP, dstPort, .tcp, now,
+                             severity: .warning, tcpFlags: names,
+                             detail: "Scan probe: \(probe)")
+            }
+            // A normal inbound connection attempt: SYN without ACK.
+            guard (flags & Self.syn) != 0, (flags & Self.ack) == 0 else { return nil }
+            return event(srcIP, srcPort, dstIP, dstPort, .tcp, now, tcpFlags: names)
 
         case 17: // UDP
             guard pkt.count >= transportOffset + 8 else { return nil }
@@ -157,15 +229,47 @@ public struct PacketParser: Sendable {
     }
 
     private func event(_ srcIP: String, _ srcPort: Int, _ dstIP: String, _ dstPort: Int,
-                       _ proto: NetworkProtocol, _ now: Date, detail: String? = nil) -> IncomingEvent {
+                       _ proto: NetworkProtocol, _ now: Date,
+                       severity: Severity = .info, tcpFlags: String? = nil,
+                       detail: String? = nil) -> IncomingEvent {
         IncomingEvent(
             timestamp: now,
             srcIP: srcIP, srcPort: srcPort,
             dstIP: dstIP, dstPort: dstPort,
             proto: proto, action: .attempt,
-            severity: .info, source: .packetCapture,
-            detail: detail
+            severity: severity, source: .packetCapture,
+            detail: detail,
+            tcpFlags: tcpFlags
         )
+    }
+
+    // MARK: - TCP flags
+
+    static let fin: UInt8 = 0x01, syn: UInt8 = 0x02, rst: UInt8 = 0x04, psh: UInt8 = 0x08
+    static let ack: UInt8 = 0x10, urg: UInt8 = 0x20, ece: UInt8 = 0x40, cwr: UInt8 = 0x80
+
+    /// Human-readable flag set, e.g. `SYN`, `SYN+ACK`, `FIN+PSH+URG`; `NONE`
+    /// when no flag is set.
+    public static func flagNames(_ flags: UInt8) -> String {
+        let table: [(UInt8, String)] = [
+            (syn, "SYN"), (ack, "ACK"), (fin, "FIN"), (rst, "RST"),
+            (psh, "PSH"), (urg, "URG"), (ece, "ECE"), (cwr, "CWR")
+        ]
+        let names = table.filter { flags & $0.0 != 0 }.map(\.1)
+        return names.isEmpty ? "NONE" : names.joined(separator: "+")
+    }
+
+    /// Names a flag combination that never occurs in a legitimate connection
+    /// (so it is safe to call it an inbound probe), or `nil` for ordinary
+    /// packets. Deterministic — no connection-state tracking needed.
+    public static func probeKind(_ flags: UInt8) -> String? {
+        let control = flags & 0x3F   // ignore ECE/CWR
+        if control == 0 { return "NULL scan (no flags)" }
+        if flags & syn != 0, flags & fin != 0 { return "SYN+FIN" }
+        if flags & syn != 0, flags & rst != 0 { return "SYN+RST" }
+        if control & (fin | psh | urg) == (fin | psh | urg) { return "XMAS scan (FIN+PSH+URG)" }
+        if flags & fin != 0, flags & ack == 0 { return "FIN scan (FIN without ACK)" }
+        return nil
     }
 
     /// macOS dynamic/ephemeral port range starts here.

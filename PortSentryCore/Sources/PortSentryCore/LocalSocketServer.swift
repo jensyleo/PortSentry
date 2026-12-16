@@ -117,6 +117,9 @@ public final class LocalSocketServer: @unchecked Sendable {
                 if !lock.withLock({ running }) { break }
                 continue
             }
+            // A closed client must give EPIPE, never kill the daemon with SIGPIPE.
+            var on: Int32 = 1
+            setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
             if let verify = verifyPeer, !verify(client) {
                 logger.notice("Connection rejected (unauthorized peer)")
                 close(client)

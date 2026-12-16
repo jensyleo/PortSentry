@@ -2,9 +2,10 @@ import AppKit
 import SwiftUI
 
 /// Manages Dock / menu-bar visibility and window lifecycle:
-/// the app can live in the Dock, the menu bar, or both; closing the window makes
-/// the app retreat to the background (in menu-bar mode it drops the Dock icon and
-/// its menu bar), and it is shown again from the menu-bar item or by re-launching.
+/// the app can live in the Dock, the menu bar, or both; closing the window (⌘W)
+/// hides the app (in menu-bar mode it also drops the Dock icon and its menu
+/// bar), and it is shown again from the Dock icon, the menu-bar item or by
+/// re-launching.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
@@ -40,9 +41,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self, selector: #selector(mainWindowWillClose(_:)),
             name: NSWindow.willCloseNotification, object: nil)
 
+        WindowBridge.model = model
         model.iconModeChanged = { [weak self] mode in self?.apply(mode) }
+        // Silent launch: no window. Icons only (per the chosen mode); monitoring
+        // resumes in the background.
+        mainWindowShown = false
         apply(model.iconMode)
-        DispatchQueue.main.async { [weak self] in self?.showMainWindow() }
+        if model.iconMode.retreatsOnClose { NSApp.setActivationPolicy(.accessory) }
+        Task { await model.bootstrap() }
+        // The SwiftUI window is created at launch; keep it invisible (and out
+        // of the way) until the user asks for it.
+        hideLaunchWindow()
     }
 
     /// Keep running when the window is closed (background monitor).
@@ -78,9 +87,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func installStatusItem() {
         guard statusItem == nil else { return }
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        let image = NSImage(systemSymbolName: "shield.lefthalf.filled",
-                            accessibilityDescription: "Port Sentry")
-        image?.isTemplate = true
+        // The app's own icon (not a generic symbol) so the item is easy to find
+        // among other menu-bar glyphs.
+        let image = (NSApp.applicationIconImage.copy() as? NSImage) ?? NSImage()
+        image.size = NSSize(width: 18, height: 18)
+        image.isTemplate = false
+        image.accessibilityDescription = "Port Sentry"
         item.button?.image = image
         let menu = NSMenu()
         menu.delegate = self
@@ -97,12 +109,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: - Window
 
+    private var mainWindow: NSWindow? {
+        NSApp.windows.first { $0.title == "Port Sentry" }
+    }
+
+    /// Silent launch: hide the main window as soon as SwiftUI creates it
+    /// (polled for ~2 s, so it works however late the window appears).
+    private func hideLaunchWindow() {
+        Task { @MainActor [weak self] in
+            for _ in 0..<100 {
+                guard let self, !self.mainWindowShown else { return }
+                if let window = self.mainWindow {
+                    window.alphaValue = 0
+                    window.orderOut(nil)
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(20))
+            }
+        }
+    }
+
     func showMainWindow() {
         mainWindowShown = true
         NSApp.setActivationPolicy(.regular)   // so the window has focus and a menu
         NSApp.unhide(nil)
         NSApp.activate(ignoringOtherApps: true)
-        model.openMainWindow?()               // reopen/focus the single window
+        if let window = mainWindow {
+            window.alphaValue = 1
+            window.makeKeyAndOrderFront(nil)
+        } else {
+            model.openMainWindow?()           // window was released: recreate it
+        }
     }
 
     /// The window is closing → retreat to the background (menu-bar mode drops the
@@ -110,9 +147,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func mainWindowWillClose(_ note: Notification) {
         guard let window = note.object as? NSWindow, window.title == "Port Sentry" else { return }
         mainWindowShown = false
-        guard model.iconMode.retreatsOnClose else { return }
+        // ⌘W / the red button always hides the app. Menu-bar and no-icon modes
+        // also drop the Dock icon and the app's own menu bar; Dock modes keep
+        // the Dock icon, and clicking it brings the window back.
+        let retreat = model.iconMode.retreatsOnClose
         DispatchQueue.main.async {
-            NSApp.setActivationPolicy(.accessory)
+            if retreat { NSApp.setActivationPolicy(.accessory) }
             NSApp.hide(nil)
         }
     }

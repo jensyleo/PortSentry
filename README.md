@@ -28,7 +28,7 @@ port. UDP and ICMP are parked for a later phase.
 
 | Component | State |
 |---|---|
-| `PortSentryCore` — engine (model, packet parser, BPF capture, SQLite store, IPC) | ✅ Done, 45 unit tests green |
+| `PortSentryCore` — engine (model, packet parser, BPF capture, SQLite store, IPC) | ✅ Done, 67 unit tests green |
 | `portsentryd` — privileged capture daemon (root, via LaunchDaemon) | ✅ Done |
 | `pscapture` — headless diagnostic CLI | ✅ Done |
 | SwiftUI app (live table, status, filters, settings, CSV/JSON export, notifications) | ✅ Done |
@@ -42,15 +42,19 @@ For every inbound attempt, PortSentry enriches the raw packet with:
 
 - Source IP · Source port · Destination IP · Destination port
 - Protocol (TCP; UDP / ICMP in a later phase)
-- Timestamp · Direction · Event state
+- Timestamp · Direction · **Event state** — *Accepted* (this Mac answered SYN+ACK), *Rejected* (answered RST) or *No response* (no answer: firewall drop or stealth mode)
 - **Service name** for the destination port (e.g. `SSH`, `HTTPS`)
 - **Reverse-DNS host** for the source IP (resolved asynchronously, cached)
 - **Source IP category** (LAN, Loopback, Link-local, Multicast, Public, …)
+- **TCP flags** (SYN, ACK, RST…); scan probes (NULL, XMAS, FIN, SYN+FIN,
+  SYN+RST) are reported as warnings
 - **Owning process, PID and user** listening on the destination port (resolved
   by the privileged daemon via `libproc`)
 
-**Settings ▸ Alerts** lets you choose which of these fields appear in
-notifications and reorder them, and set notification **rules** (repeat
+**Settings ▸ Notifications** lets you choose which of these fields appear in
+notifications and reorder them, switch each notice (connection, scan probe)
+on or off and give it its own icon; **Settings ▸ Preview** shows sample
+banners. **Settings ▸ Alerts** sets notification **rules** (repeat
 cooldown, burst guard, local vs. outside sources, only/never specific ports); fields with no data for a given event (e.g. no
 resolved service or process) are omitted rather than shown empty.
 
@@ -160,7 +164,7 @@ Core (headless, no Xcode needed):
 
 ```bash
 cd PortSentryCore
-swift test                 # 45 tests: parser · IPC round-trip · detection · honeypot ·
+swift test                 # 59 tests: parser · IPC round-trip · detection · honeypot ·
                             # enrichment (service/IP category) · IP matcher
 ```
 
@@ -237,7 +241,7 @@ The `/dev/bpf*` devices return to `root:wheel 0600` on the next boot.
   CSV/JSON export, privileged helper with in-app install/update/uninstall,
   Dock/menu-bar/no-icon modes, app icon.
 - **Next:** UDP and ICMP support, detection engine (port scan / flood),
-  connection-state classification (accepted / refused), firewall-block events,
+  firewall-block events,
   live-configurable capture interface.
 - **Later:** statistics & charts, whitelists/blacklists, whois, threat intel,
   rich non-native notifications.

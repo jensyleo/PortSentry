@@ -47,9 +47,10 @@ int cbpf_open(const char *ifname, unsigned int *out_buflen, int *out_dlt) {
     unsigned int one = 1;
     ioctl(fd, BIOCIMMEDIATE, &one);
 
-    // See only received (inbound) packets, not those emitted by the host.
-    unsigned int zero = 0;
-    ioctl(fd, BIOCSSEESENT, &zero);
+    // Also see the packets this host sends: its SYN+ACK / RST answers are how
+    // an inbound attempt is told apart as accepted or rejected.
+    unsigned int see = 1;
+    ioctl(fd, BIOCSSEESENT, &see);
 
     // Retrieve the effective buffer size and the data link type.
     if (ioctl(fd, BIOCGBLEN, &buflen) < 0) {

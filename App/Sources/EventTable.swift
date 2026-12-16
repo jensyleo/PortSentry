@@ -14,15 +14,12 @@ struct EventTable: View {
             }
             .width(90)
 
-            TableColumn("Source IP") { event in
-                Text(event.srcIP).monospaced()
+            TableColumn("Source") { event in
+                // Address and ephemeral source port together (IPv6 in brackets).
+                let host = event.srcIP.contains(":") ? "[\(event.srcIP)]" : event.srcIP
+                Text(verbatim: "\(host):\(event.srcPort)").monospaced()
             }
-            .width(min: 120, ideal: 150)
-
-            TableColumn("Src port") { event in
-                Text(verbatim: String(event.srcPort)).monospacedDigit()
-            }
-            .width(80)
+            .width(min: 150, ideal: 200)
 
             TableColumn("Destination IP") { event in
                 Text(event.dstIP).monospaced()
@@ -38,6 +35,14 @@ struct EventTable: View {
                 Text(event.proto.rawValue)
             }
             .width(60)
+
+            TableColumn("Flags") { event in
+                Text(event.tcpFlags ?? "—")
+                    .monospaced()
+                    .foregroundStyle(event.tcpFlags == nil ? .secondary : .primary)
+                    .help(event.detail ?? "TCP flags set on the captured packet")
+            }
+            .width(min: 70, ideal: 90)
 
             TableColumn("Service") { event in
                 Text(event.service ?? "—").foregroundStyle(.secondary)

@@ -4,13 +4,14 @@ import Foundation
 public enum EventExporter {
 
     public static func csv(_ events: [IncomingEvent]) -> String {
-        let header = "timestamp,direction,protocol,src_ip,src_port,dst_ip,dst_port,service,hostname,process,pid,user,ip_category,state,action,severity,source,detail"
+        let header = "timestamp,direction,protocol,tcp_flags,src_ip,src_port,dst_ip,dst_port,service,hostname,process,pid,user,ip_category,state,action,severity,source,detail"
         let formatter = ISO8601DateFormatter()
         let rows = events.map { e -> String in
             let fields: [String] = [
                 formatter.string(from: e.timestamp),
                 e.direction.rawValue,
                 e.proto.rawValue,
+                e.tcpFlags ?? "",
                 e.srcIP,
                 String(e.srcPort),
                 e.dstIP,

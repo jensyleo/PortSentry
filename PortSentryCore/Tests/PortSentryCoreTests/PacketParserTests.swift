@@ -195,3 +195,105 @@ struct PacketParserTests {
         #expect(e.detail?.contains("ICMPv6") == true)
     }
 }
+
+// MARK: - TCP flags and scan probes
+
+@Suite("TCP flags")
+struct TCPFlagTests {
+    private func packet(flags: UInt8, srcPort: UInt16 = 40000, dstPort: UInt16 = 22) -> [UInt8] {
+        var bytes = [UInt8](repeating: 0, count: 12) + [0x08, 0x00]
+        var ip = [UInt8](repeating: 0, count: 20)
+        ip[0] = 0x45; ip[9] = 6
+        ip[12] = 203; ip[13] = 0; ip[14] = 113; ip[15] = 9
+        ip[16] = 192; ip[17] = 168; ip[18] = 1; ip[19] = 20
+        var t = [UInt8](repeating: 0, count: 20)
+        t[0] = UInt8(srcPort >> 8); t[1] = UInt8(srcPort & 0xFF)
+        t[2] = UInt8(dstPort >> 8); t[3] = UInt8(dstPort & 0xFF)
+        t[12] = 0x50; t[13] = flags
+        bytes += ip; bytes += t
+        return bytes
+    }
+
+    private let parser = PacketParser(localIPs: ["192.168.1.20"])
+
+    @Test("Flag names for common combinations")
+    func names() {
+        #expect(PacketParser.flagNames(0x02) == "SYN")
+        #expect(PacketParser.flagNames(0x12) == "SYN+ACK")
+        #expect(PacketParser.flagNames(0x10) == "ACK")
+        #expect(PacketParser.flagNames(0x29) == "FIN+PSH+URG")
+        #expect(PacketParser.flagNames(0x00) == "NONE")
+        #expect(PacketParser.flagNames(0x04) == "RST")
+    }
+
+    @Test("A plain SYN is reported with flags SYN and no probe detail")
+    func synReported() throws {
+        let e = try #require(parser.parse(bytes: packet(flags: 0x02), link: .ethernet))
+        #expect(e.tcpFlags == "SYN")
+        #expect(e.detail == nil)
+        #expect(e.severity == .info)
+    }
+
+    @Test("SYN with ECN flags (ECE|CWR) is still a normal attempt")
+    func synWithECN() throws {
+        let e = try #require(parser.parse(bytes: packet(flags: 0xC2), link: .ethernet))
+        #expect(e.tcpFlags == "SYN+ECE+CWR")
+        #expect(e.detail == nil)
+    }
+
+    @Test("Replies and mid-connection packets are not reported")
+    func notReported() {
+        for flags: UInt8 in [0x12, 0x10, 0x18, 0x11, 0x04, 0x14] {   // SYN+ACK, ACK, PSH+ACK, FIN+ACK, RST, RST+ACK
+            #expect(parser.parse(bytes: packet(flags: flags), link: .ethernet) == nil)
+        }
+    }
+
+    @Test("Impossible flag combinations are reported as scan probes (warning)")
+    func probes() throws {
+        let cases: [(UInt8, String)] = [
+            (0x00, "NULL"), (0x29, "XMAS"), (0x01, "FIN scan"), (0x03, "SYN+FIN"), (0x06, "SYN+RST")
+        ]
+        for (flags, label) in cases {
+            let e = try #require(parser.parse(bytes: packet(flags: flags), link: .ethernet), "flags \(flags)")
+            #expect(e.severity == .warning)
+            #expect(e.detail?.contains(label) == true, "flags \(flags): \(e.detail ?? "nil")")
+        }
+    }
+
+    @Test("Diagnostic mode reports every TCP packet with its flags")
+    func reportAll() throws {
+        let all = PacketParser(localIPs: ["192.168.1.20"], reportAllTCP: true)
+        let synAck = try #require(all.parse(bytes: packet(flags: 0x12), link: .ethernet))
+        #expect(synAck.tcpFlags == "SYN+ACK")
+        let ack = try #require(all.parse(bytes: packet(flags: 0x10), link: .ethernet))
+        #expect(ack.tcpFlags == "ACK")
+    }
+
+    @Test("Scanning 20 consecutive ports yields one event per port, destination ports in order")
+    func portSweep() throws {
+        var ports: [Int] = []
+        for port in 20...39 {
+            let e = try #require(parser.parse(bytes: packet(flags: 0x02, dstPort: UInt16(port)), link: .ethernet))
+            ports.append(e.dstPort)
+        }
+        #expect(ports == Array(20...39))
+    }
+
+    @Test("Repeated attempts to one port are all reported by the parser")
+    func insistentAttempts() throws {
+        let events = try (0..<10).map { _ in
+            try #require(parser.parse(bytes: packet(flags: 0x02, dstPort: 22), link: .ethernet))
+        }
+        #expect(events.count == 10)
+        #expect(Set(events.map(\.dstPort)) == [22])
+    }
+
+    @Test("Other well-known ports map to the right destination")
+    func otherPorts() throws {
+        for port in [21, 23, 25, 80, 443, 445, 3306, 3389, 5900, 8080] {
+            let e = try #require(parser.parse(bytes: packet(flags: 0x02, dstPort: UInt16(port)), link: .ethernet))
+            #expect(e.dstPort == port)
+            #expect(e.srcPort == 40000)
+        }
+    }
+}

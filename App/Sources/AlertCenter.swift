@@ -28,35 +28,76 @@ final class AlertCenter {
 
     let appearance: BannerAppearanceStore
     let themes: BannerThemeStore
+    /// Icons chosen per kind of notice (Settings ▸ Notifications).
+    let iconOverrides: IconOverrideStore
+    private let iconMiddleware: IconOverrideMiddleware
     private let delivery: BannerDelivery
     private let dispatcher: NotificationDispatcher
 
     init() {
         appearance = BannerAppearanceStore(keyPrefix: "PortSentry.Appearance")
         themes = BannerThemeStore(key: "PortSentry.Appearance.Themes")
+        iconOverrides = IconOverrideStore(keyPrefix: "PortSentry.IconOverride")
+        iconMiddleware = IconOverrideMiddleware(overrides: iconOverrides.overrides)
         delivery = BannerDelivery(appearance: appearance.appearance)
         dispatcher = NotificationDispatcher(
-            // Repeat suppression is handled by the notification rules (cooldown).
-            pipeline: [],
+            // Repeat suppression is handled by the notification rules (cooldown);
+            // the only stage here applies the icon chosen for each kind of notice.
+            pipeline: [iconMiddleware],
             delivery: delivery
         )
         observeAppearance()
+        observeIcons()
     }
 
     /// Presents one alert. Returns nothing: suppression (duplicates, quiet
     /// hours) is the pipeline's decision.
-    func show(title: String, body: String, subject: String, severity: Severity) {
-        let event = NotificationEvent(
-            name: "InboundConnection",
+    func show(title: String, body: String, subject: String, kind: NotificationKind, accepted: Bool? = nil) {
+        Task { await dispatcher.fire(Self.notice(title: title, body: body, subject: subject, kind: kind, accepted: accepted)) }
+    }
+
+    /// `accepted`: whether something was listening on the targeted port. It picks the
+    /// TCP artwork that already paints that state (check / cross), so no extra badge.
+    static func notice(title: String, body: String, subject: String, kind: NotificationKind,
+                       accepted: Bool? = nil) -> NotificationEvent {
+        var icon: NotificationIcon = .symbol(kind.defaultSymbol)
+        var badge = kind.badge
+        if let accepted, let data = NotificationKind.artworkData(accepted: accepted) {
+            icon = .imageData(data); badge = nil
+        }
+        return NotificationEvent(
+            name: kind.rawValue,
             subject: subject,
-            category: Self.category,
+            category: category,
             title: title,
             body: body,
-            icon: .symbol(severity >= .warning ? "exclamationmark.shield" : "shield.lefthalf.filled"),
-            iconBadge: severity >= .warning ? .warning : nil,
-            priority: severity >= .warning ? .high : .normal
+            icon: icon,
+            iconBadge: badge,
+            priority: kind == .scanProbe ? .high : .normal
         )
-        Task { await dispatcher.fire(event) }
+    }
+
+    /// Examples for the Appearance tab's theme preview: what this app really sends.
+    static let appearanceSamples: [NotificationEvent] = [
+        notice(title: "Inbound TCP · SSH (22)",
+               body: "Source IP: 203.0.113.45\nDestination port: 22\nService: SSH\nTCP flags: SYN",
+               subject: "sample", kind: .connection, accepted: true),
+        notice(title: "Inbound TCP · HTTPS (443)",
+               body: "Source IP: 198.51.100.7\nDestination port: 443\n+3 repeats of this connection",
+               subject: "sample", kind: .connection, accepted: false),
+        notice(title: "Inbound TCP · Port 23",
+               body: "Source IP: 203.0.113.99\nTCP flags: NONE\nScan probe: NULL scan (no flags)",
+               subject: "sample", kind: .scanProbe, accepted: false),
+    ]
+
+    /// Keeps the icon stage in step with the choices made in Settings.
+    private func observeIcons() {
+        withObservationTracking {
+            let overrides = iconOverrides.overrides
+            Task { await iconMiddleware.update(overrides) }
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.observeIcons() }
+        }
     }
 
     /// Keeps the live banner channel in step with the appearance store.
