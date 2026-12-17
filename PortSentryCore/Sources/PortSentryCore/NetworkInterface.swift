@@ -57,4 +57,26 @@ public enum NetworkInterface {
         }
         return result
     }
+
+    /// Directed-broadcast addresses of the machine's IPv4 interfaces (e.g.
+    /// `192.168.1.255`), which `localAddresses()` does not include.
+    public static func broadcastAddresses() -> Set<String> {
+        var result = Set<String>()
+        var ifap: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&ifap) == 0 else { return result }
+        defer { freeifaddrs(ifap) }
+
+        var ptr = ifap
+        while let p = ptr {
+            defer { ptr = p.pointee.ifa_next }
+            guard Int32(p.pointee.ifa_flags) & IFF_BROADCAST != 0,
+                  let sa = p.pointee.ifa_dstaddr,
+                  sa.pointee.sa_family == sa_family_t(AF_INET) else { continue }
+            var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            guard getnameinfo(sa, socklen_t(sa.pointee.sa_len), &host, socklen_t(host.count),
+                              nil, 0, NI_NUMERICHOST) == 0 else { continue }
+            result.insert(host.withUnsafeBufferPointer { String(cString: $0.baseAddress!) })
+        }
+        return result
+    }
 }

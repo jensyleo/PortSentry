@@ -52,17 +52,19 @@ final class AlertCenter {
 
     /// Presents one alert. Returns nothing: suppression (duplicates, quiet
     /// hours) is the pipeline's decision.
-    func show(title: String, body: String, subject: String, kind: NotificationKind, accepted: Bool? = nil) {
-        Task { await dispatcher.fire(Self.notice(title: title, body: body, subject: subject, kind: kind, accepted: accepted)) }
+    func show(title: String, body: String, subject: String, kind: NotificationKind, accepted: Bool? = nil,
+              proto: NetworkProtocol = .tcp) {
+        Task { await dispatcher.fire(Self.notice(title: title, body: body, subject: subject, kind: kind,
+                                                 accepted: accepted, proto: proto)) }
     }
 
     /// `accepted`: whether something was listening on the targeted port. It picks the
     /// TCP artwork that already paints that state (check / cross), so no extra badge.
     static func notice(title: String, body: String, subject: String, kind: NotificationKind,
-                       accepted: Bool? = nil) -> NotificationEvent {
+                       accepted: Bool? = nil, proto: NetworkProtocol = .tcp) -> NotificationEvent {
         var icon: NotificationIcon = .symbol(kind.defaultSymbol)
         var badge = kind.badge
-        if let accepted, let data = NotificationKind.artworkData(accepted: accepted) {
+        if let accepted, let data = NotificationKind.artworkData(accepted: accepted, proto: proto) {
             icon = .imageData(data); badge = nil
         }
         return NotificationEvent(
@@ -85,6 +87,12 @@ final class AlertCenter {
         notice(title: "Inbound TCP · HTTPS (443)",
                body: "Source IP: 198.51.100.7\nDestination port: 443\n+3 repeats of this connection",
                subject: "sample", kind: .connection, accepted: false),
+        notice(title: "Inbound UDP · DNS (53)",
+               body: "Source IP: 198.51.100.20\nDestination port: 53\nService: DNS",
+               subject: "sample", kind: .connection, accepted: true, proto: .udp),
+        notice(title: "Inbound ICMP · ICMP echo request (ping)",
+               body: "Source IP: 203.0.113.12\nState: No response",
+               subject: "sample", kind: .connection, accepted: false, proto: .icmp),
         notice(title: "Inbound TCP · Port 23",
                body: "Source IP: 203.0.113.99\nTCP flags: NONE\nScan probe: NULL scan (no flags)",
                subject: "sample", kind: .scanProbe, accepted: false),

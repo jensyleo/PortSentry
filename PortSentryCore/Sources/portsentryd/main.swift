@@ -63,6 +63,11 @@ for await event in stream {
     var enriched = event
     if let owner = processLookup.owner(proto: event.proto, port: event.dstPort) {
         enriched = event.enriched(processName: owner.name, pid: owner.pid, user: owner.user)
+        // UDP: a listener that stays quiet is the normal case, not a drop — only
+        // silence with nobody bound to the port counts as "no response".
+        if event.proto == .udp, event.action == .unanswered {
+            enriched = enriched.resolved(action: .accepted, detail: "Listening (no reply sent)")
+        }
     }
     guard let data = try? encoder.encode(enriched) else { continue }
     var line = data

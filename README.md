@@ -3,7 +3,7 @@
 A native macOS app that **monitors inbound network activity in near real time**
 and reports every incoming **TCP** connection attempt toward **any port**,
 whether or not a service is listening. Built from scratch with modern
-Apple-native technologies. (UDP and ICMP are a later phase — see below.)
+Apple-native technologies. 
 
 > Original work. Built and tested on **macOS 26 (Tahoe), Apple Silicon
 > (M-series)**. Minimum deployment target: **macOS 26 (Tahoe)**. The
@@ -23,12 +23,12 @@ shows a Gatekeeper warning on first launch) are attached to each
 
 ## Status
 
-🚧 **Basic phase — working.** Reports inbound **TCP** connection attempts to any
-port. UDP and ICMP are parked for a later phase.
+🚧 **Basic phase — working.** Reports inbound **TCP** connection attempts, **UDP**
+datagrams and **ICMP** requests.
 
 | Component | State |
 |---|---|
-| `PortSentryCore` — engine (model, packet parser, BPF capture, SQLite store, IPC) | ✅ Done, 67 unit tests green |
+| `PortSentryCore` — engine (model, packet parser, BPF capture, SQLite store, IPC) | ✅ Done, 89 unit tests green |
 | `portsentryd` — privileged capture daemon (root, via LaunchDaemon) | ✅ Done |
 | `pscapture` — headless diagnostic CLI | ✅ Done |
 | SwiftUI app (live table, status, filters, settings, CSV/JSON export, notifications) | ✅ Done |
@@ -41,7 +41,8 @@ See the [CHANGELOG](CHANGELOG.md) for the detailed history.
 For every inbound attempt, PortSentry enriches the raw packet with:
 
 - Source IP · Source port · Destination IP · Destination port
-- Protocol (TCP; UDP / ICMP in a later phase)
+- Protocol (TCP, UDP and ICMP)
+- **Interface** the packet arrived on (e.g. `en0 (Wi-Fi)`)
 - Timestamp · Direction · **Event state** — *Accepted* (this Mac answered SYN+ACK), *Rejected* (answered RST) or *No response* (no answer: firewall drop or stealth mode)
 - **Service name** for the destination port (e.g. `SSH`, `HTTPS`)
 - **Reverse-DNS host** for the source IP (resolved asynchronously, cached)
@@ -86,15 +87,22 @@ all traffic in this phase is **inbound**:
   that originates the connection. The **service name is derived from the
   destination port**.
 
-**Phase 1 is TCP-only**, which makes "inbound" reliable: only **inbound SYNs
-(without ACK)** are reported — genuine connection attempts initiated from
-outside. Replies to this Mac's own outbound connections are SYN-ACKs and are
-ignored, and outbound packets are never captured at all (the kernel BPF device
-is set to return received packets only).
+**TCP:** only **inbound SYNs (without ACK)** are reported — genuine connection
+attempts initiated from outside. Replies to this Mac's own outbound connections
+are SYN-ACKs and are ignored. Each attempt is settled by what this Mac sends
+back: SYN+ACK (*Accepted*), RST (*Rejected*) or nothing within 1.5 s (*No
+response*).
 
-UDP and ICMP are deferred to a later phase because telling a genuine inbound
-request apart from a reply to our own outbound traffic has no handshake to rely
-on and needs connection-state tracking (or the Network Extension backend).
+**UDP:** the capture also sees the packets this Mac sends, which is how a
+genuine inbound datagram is told apart from a reply to this Mac's own traffic
+(DNS, QUIC, NTP…): a datagram from the remote address and port a local port
+just talked to is a reply and is not reported. Multicast and broadcast
+discovery chatter (mDNS, SSDP…) can be ignored — broadcast and multicast separately for TCP, UDP and ICMP — in **Settings ▸ Capture ▸ Ignore broadcast and multicast traffic** (all on by default). An inbound datagram is settled as
+*Accepted* when this Mac answers or something is bound to the port, *Rejected*
+when this Mac sends an ICMP "port unreachable", and *No response* otherwise.
+More datagrams of the same stream within 30 s add no extra rows.
+
+**ICMP:** every message is seen and **Settings ▸ Capture ▸ ICMP types to record** picks which kinds are kept: echo request (ping), echo reply, timestamp, information and address-mask requests, destination unreachable, time exceeded, redirect, router discovery, IPv6 neighbor discovery and any other type. Requests aimed at this Mac are on by default; a ping is *Accepted* when this Mac sends the echo reply and *No response* otherwise (firewall drop or stealth mode; macOS never answers timestamp or address-mask requests). The other kinds are informational and are recorded as they arrive. ICMP has no port, so it is never *Rejected*.
 
 ## Why a privileged helper (the security model)
 
@@ -240,7 +248,7 @@ The `/dev/bpf*` devices return to `root:wheel 0600` on the next boot.
   category, owning process), configurable/reorderable notification fields,
   CSV/JSON export, privileged helper with in-app install/update/uninstall,
   Dock/menu-bar/no-icon modes, app icon.
-- **Next:** UDP and ICMP support, detection engine (port scan / flood),
+- **Next:** detection engine (port scan / flood),
   firewall-block events,
   live-configurable capture interface.
 - **Later:** statistics & charts, whitelists/blacklists, whois, threat intel,

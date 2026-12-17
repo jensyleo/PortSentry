@@ -60,10 +60,11 @@ public final class BPFCaptureMonitor: @unchecked Sendable {
 
             let bufSize = Int(buflen)
             let tracker = HandshakeTracker()
+            let flows = UDPFlowTable()
             let thread = Thread { [weak self] in
                 self?.captureLoop(fd: descriptor, buflen: bufSize,
-                                  link: link, localIPs: localIPs,
-                                  tracker: tracker, continuation: continuation)
+                                  link: link, localIPs: localIPs, interface: ifname,
+                                  tracker: tracker, flows: flows, continuation: continuation)
             }
             // Flushes SYNs that never got an answer (firewall drop / stealth).
             let sweeper = Thread { [weak self] in
@@ -95,9 +96,9 @@ public final class BPFCaptureMonitor: @unchecked Sendable {
     // MARK: - Capture loop
 
     private func captureLoop(fd: Int32, buflen: Int, link: LinkLayer,
-                             localIPs: Set<String>, tracker: HandshakeTracker,
+                             localIPs: Set<String>, interface: String, tracker: HandshakeTracker, flows: UDPFlowTable,
                              continuation: AsyncStream<IncomingEvent>.Continuation) {
-        let parser = PacketParser(localIPs: localIPs, reportAllTCP: reportAllTCP)
+        let parser = PacketParser(localIPs: localIPs, interface: interface, reportAllTCP: reportAllTCP)
         let buffer = UnsafeMutableRawPointer.allocate(byteCount: buflen, alignment: 16)
         defer { buffer.deallocate() }
 
@@ -123,12 +124,23 @@ public final class BPFCaptureMonitor: @unchecked Sendable {
 
                 let raw = UnsafeRawBufferPointer(start: pktPtr, count: Int(caplen))
                 if let response = parser.parseResponse(raw, link: link) {
-                    // Our own SYN+ACK / RST: settle the pending inbound SYN.
+                    // Our own SYN+ACK / RST / ICMP port unreachable: settle the pending item.
                     if let settled = tracker.resolve(response) { continuation.yield(settled) }
+                } else if let sent = parser.parseUDPSent(raw, link: link) {
+                    // A datagram we send is either an answer to a pending inbound one
+                    // (the service replied) or the start of a conversation of ours.
+                    flows.noteSent(sent)
+                    let answer = PacketResponse(proto: .udp, remoteIP: sent.remoteIP,
+                                                remotePort: sent.remotePort,
+                                                localPort: sent.localPort, kind: .accepted)
+                    if let settled = tracker.resolve(answer) { continuation.yield(settled) }
                 } else if let event = parser.parse(raw, link: link) {
-                    // Plain connection attempts wait for our answer; scan probes
-                    // and the diagnostic mode are reported at once.
-                    if reportAllTCP || event.detail != nil || event.proto != .tcp {
+                    // Attempts wait for our answer; scan probes and the diagnostic
+                    // mode are reported at once. UDP replies to our own traffic are dropped.
+                    if event.proto == .udp, flows.isReply(event) {
+                        // not an inbound attempt
+                    } else if reportAllTCP || event.detail?.hasPrefix("Scan probe") == true
+                                || (event.proto == .icmp && !ICMPKind.of(detail: event.detail).expectsReply) {
                         continuation.yield(event)
                     } else {
                         tracker.track(event)

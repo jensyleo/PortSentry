@@ -111,6 +111,9 @@ public struct IncomingEvent: Sendable, Identifiable, Codable, Hashable {
     /// TCP flags set on the captured packet, e.g. "SYN" or "FIN+PSH+URG".
     /// `nil` for non-TCP events.
     public let tcpFlags: String?
+    /// BSD name of the interface the packet was captured on (e.g. "en0"); `nil` for
+    /// events recorded before this field existed or not coming from a capture.
+    public let interface: String?
 
     public init(
         id: UUID = UUID(),
@@ -132,7 +135,8 @@ public struct IncomingEvent: Sendable, Identifiable, Codable, Hashable {
         user: String? = nil,
         ipCategory: String? = nil,
         decision: Decision = .logged,
-        tcpFlags: String? = nil
+        tcpFlags: String? = nil,
+        interface: String? = nil
     ) {
         self.id = id
         self.timestamp = timestamp
@@ -154,6 +158,7 @@ public struct IncomingEvent: Sendable, Identifiable, Codable, Hashable {
         self.ipCategory = ipCategory
         self.decision = decision
         self.tcpFlags = tcpFlags
+        self.interface = interface
     }
 
     /// Returns a copy whose state (and optionally detail) were settled once the
@@ -165,7 +170,7 @@ public struct IncomingEvent: Sendable, Identifiable, Codable, Hashable {
             severity: severity, source: source, detail: detail ?? self.detail,
             direction: direction, service: service, hostname: hostname,
             processName: processName, pid: pid, user: user, ipCategory: ipCategory,
-            decision: decision, tcpFlags: tcpFlags
+            decision: decision, tcpFlags: tcpFlags, interface: interface
         )
     }
 
@@ -189,7 +194,8 @@ public struct IncomingEvent: Sendable, Identifiable, Codable, Hashable {
             user: user ?? self.user,
             ipCategory: ipCategory ?? self.ipCategory,
             decision: decision,
-            tcpFlags: tcpFlags
+            tcpFlags: tcpFlags,
+            interface: interface
         )
     }
 }

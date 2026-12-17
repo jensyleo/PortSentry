@@ -263,3 +263,32 @@ O. Real handshake state (requires the helper reinstalled)
  O2. nc -z <Mac> 9999 (closed) -> state "Rejected", red cross.
  O3. Enable stealth mode (System Settings > Network > Firewall > Options) and probe a closed port -> after ~1.5 s state "No response".
  O4. nc -z <Mac> 8001 while the listener is re-opening (loop of nc -l) -> still "Accepted" or "Rejected", never a wrong green.
+
+P. UDP (requires the helper reinstalled)
+ P1. From another Mac: nc -u -z -w 2 <Mac> 5000 with nothing bound -> "Rejected" (ICMP port unreachable), red UDP icon.
+ P2. On this Mac run nc -u -l 5000, then from the other Mac: echo hi | nc -u -w 1 <Mac> 5000 -> "Accepted" ("Listening"), green UDP icon.
+ P3. Browse the web / run a DNS lookup on this Mac -> no UDP rows for the replies.
+ P4. Normal LAN idle (mDNS/SSDP) -> no UDP rows.
+ P5. Stealth mode on, probe a closed UDP port -> "No response".
+ P6. Settings > Capture > "Ignore broadcast and multicast traffic", all boxes ON (default): no rows to x.x.x.255 / 224.x / 239.x (NetBIOS 137/138, SSDP 1900, media-server discovery).
+ P7. Uncheck only UDP > Broadcast: NetBIOS / media-server broadcast rows appear, mDNS (multicast) stays hidden. Re-check it.
+ P8. TCP and ICMP boxes behave the same way for their own traffic (ICMP once it is captured).
+
+Q. Interface column and table columns (interface needs the helper reinstalled)
+ Q1. New rows show "en0 (Wi-Fi)" (or your interface) in the Interface column; old rows show a dash.
+ Q2. Right-click the table header (or toolbar Columns menu): hide Host and Flags, then show them again.
+ Q2b. Drag the Interface header next to Source; quit and relaunch: the order and hidden columns are kept.
+ Q3. Columns > Reset Columns restores the default order and shows everything.
+
+R. ICMP types (requires the helper reinstalled)
+ Run on ANOTHER Mac, as root: sudo python3 Tools/send-icmp.py <this-Mac-IP>   (one message of each kind, 3 s apart)
+ R1. Default settings: rows appear for echo, timestamp, info and mask. echo = Accepted (green ICMP icon);
+     timestamp, info and mask = No response (macOS does not answer them), red icon.
+ R2. unreachable, timeexceeded, redirect and router do NOT appear (off by default).
+ R3. Settings > Capture > ICMP types: tick "Destination unreachable", "Time exceeded", "Redirect",
+     "Router discovery"; run the script again -> those rows appear as they arrive (state Attempt).
+ R4. Untick "Echo request (ping)"; ping this Mac -> no row. Re-tick it.
+ R5. ping -c 3 <Mac>: three pings in 3 s collapse into one row while waiting; ping again later -> a new row.
+ R6. Stealth mode on, ping -> No response; turn it off afterwards.
+ R7. Idle network: nothing from IPv6 neighbor discovery (off by default).
+ R8. Untick ICMP > Multicast / Broadcast: ping 255.255.255.255 from another Mac -> row appears; re-tick.

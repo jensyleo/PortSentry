@@ -76,6 +76,38 @@ struct SettingsView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Section {
+                    discoveryRow("TCP", broadcast: $model.config.discoveryFilter.tcpBroadcast,
+                                 multicast: $model.config.discoveryFilter.tcpMulticast)
+                    discoveryRow("UDP", broadcast: $model.config.discoveryFilter.udpBroadcast,
+                                 multicast: $model.config.discoveryFilter.udpMulticast)
+                    discoveryRow("ICMP", broadcast: $model.config.discoveryFilter.icmpBroadcast,
+                                 multicast: $model.config.discoveryFilter.icmpMulticast)
+                } header: {
+                    Text("Ignore broadcast and multicast traffic")
+                } footer: {
+                    Text("Checked = not recorded. Broadcast is traffic to 255.255.255.255 or your network's broadcast address (e.g. 192.168.1.255); multicast is traffic to a group address (224.0.0.0/4, ff00::/8). Both are device-discovery chatter — mDNS, SSDP, NetBIOS, media servers announcing themselves — not connections aimed at this Mac. Uncheck to record it. Rows already saved stay.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Section {
+                    ForEach(ICMPKind.allCases) { kind in
+                        Toggle(isOn: icmpBinding(kind)) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("\(kind.title)  ·  \(kind.typeNumbers)")
+                                Text(kind.summary).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    HStack {
+                        Button("Record all types") { model.config.icmpKinds = Set(ICMPKind.allCases) }
+                        Button("Defaults") { model.config.icmpKinds = ICMPKind.defaultEnabledSet }
+                    }
+                } header: {
+                    Text("ICMP types to record")
+                } footer: {
+                    Text("Checked = recorded. Requests aimed at this Mac (ping, timestamp, information, address mask) are on by default and get a state: Accepted if this Mac answers, No response if not. The other kinds are informational — replies, errors, redirects, router and neighbor discovery — and are recorded as they arrive.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Section {
                     TextField(
                         "Ignored IPs",
                         text: Binding(
@@ -209,5 +241,25 @@ struct SettingsView: View {
         """
         alert.addButton(withTitle: "OK")
         alert.runModal()
+    }
+
+    /// One protocol's pair of switches: ignore its broadcast and/or multicast traffic.
+    private func discoveryRow(_ title: String, broadcast: Binding<Bool>, multicast: Binding<Bool>) -> some View {
+        LabeledContent(title) {
+            HStack(spacing: 18) {
+                Toggle("Broadcast", isOn: broadcast)
+                Toggle("Multicast", isOn: multicast)
+            }
+            .toggleStyle(.checkbox)
+        }
+    }
+
+    private func icmpBinding(_ kind: ICMPKind) -> Binding<Bool> {
+        Binding(
+            get: { model.config.icmpKinds.contains(kind) },
+            set: { on in
+                if on { model.config.icmpKinds.insert(kind) } else { model.config.icmpKinds.remove(kind) }
+            }
+        )
     }
 }
