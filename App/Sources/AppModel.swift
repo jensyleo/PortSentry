@@ -357,11 +357,11 @@ final class AppModel {
     }
 
     /// Presents an alert in the chosen style (no cooldown — callers apply it).
-    /// Icon state for a TCP notice: the real handshake answer when the helper
-    /// reported one (SYN+ACK accepted; RST or silence not), otherwise the old
-    /// approximation (something listens on the port). `nil` for non-TCP.
-    static func tcpAccepted(_ event: IncomingEvent) -> Bool? {
-        guard event.proto == .tcp else { return nil }
+    /// Icon state for a TCP or UDP notice: the real answer when the helper reported
+    /// one (accepted; rejected or silence not), otherwise the older approximation
+    /// (something listens on the port). `nil` for other protocols.
+    static func noticeAccepted(_ event: IncomingEvent) -> Bool? {
+        guard event.proto == .tcp || event.proto == .udp else { return nil }
         switch event.action {
         case .accepted: return true
         case .rejected, .unanswered: return false
@@ -375,7 +375,7 @@ final class AppModel {
             let title = "\(title(for: event)) · \(subtitle(for: event))"
             let subject = "\(event.srcIP)|\(event.dstPort)|\(event.proto.rawValue)"
             alerts.show(title: title, body: (bodyLines(for: event) + notes).joined(separator: "\n"), subject: subject, kind: NotificationKind.of(event),
-                        accepted: Self.tcpAccepted(event))
+                        accepted: Self.noticeAccepted(event), proto: event.proto)
         case .system:
             presentSystem(event, notes: notes)
         }

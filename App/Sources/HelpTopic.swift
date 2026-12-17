@@ -33,7 +33,7 @@ enum HelpLibrary {
         HelpTopic(id: "what-it-does", title: "What Port Sentry does", symbol: "sparkles", sections: [
             HelpSection(paragraphs: [
                 "Port Sentry monitors inbound network activity and reports every incoming TCP connection attempt toward any port, whether or not a service is listening — enriched with the service name, reverse-DNS host, source IP category, and the owning process, PID and user.",
-                "Phase 1 is TCP-only: only inbound SYNs (connection attempts started from outside) are reported. Replies to this Mac's own outbound connections, and outbound traffic itself, are never shown. UDP and ICMP need connection-state tracking to tell a genuine request apart from a reply, so they're deferred to a later phase.",
+                "Inbound TCP attempts (SYN) and UDP datagrams are reported. Replies to this Mac's own outbound traffic are never shown. Each one is marked Accepted, Rejected or No response according to how this Mac answered. ICMP is deferred to a later phase.",
                 "Traffic originated by this machine itself, and loopback traffic, are filtered out on purpose.",
             ]),
         ]),

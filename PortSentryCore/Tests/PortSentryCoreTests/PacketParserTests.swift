@@ -114,15 +114,15 @@ struct PacketParserTests {
         #expect(PacketParser().parse(bytes: pkt, link: .ethernet) == nil)
     }
 
-    @Test("Default (phase 1) parser is TCP-only: UDP and ICMP are dropped")
-    func defaultParserIsTCPOnly() {
+    @Test("Default parser reports TCP and UDP; ICMP stays parked")
+    func defaultParserIsTCPAndUDP() {
         let udpPkt = ethernet(etherType: [0x08, 0x00])
             + ipv4(proto: 17, src: [10, 0, 0, 3], dst: [10, 0, 0, 1])
             + udp(srcPort: 12345, dstPort: 53)
         let icmpPkt = ethernet(etherType: [0x08, 0x00])
             + ipv4(proto: 1, src: [203, 0, 113, 7], dst: [10, 0, 0, 1]) + [8, 0, 0, 0]
-        // TCP-only default drops them; the all-protocols parser would keep them.
-        #expect(PacketParser().parse(bytes: udpPkt, link: .ethernet) == nil)
+        // The default keeps UDP and drops ICMP; the all-protocols parser keeps both.
+        #expect(PacketParser().parse(bytes: udpPkt, link: .ethernet) != nil)
         #expect(PacketParser().parse(bytes: icmpPkt, link: .ethernet) == nil)
         #expect(full.parse(bytes: udpPkt, link: .ethernet) != nil)
         #expect(full.parse(bytes: icmpPkt, link: .ethernet) != nil)
@@ -160,8 +160,8 @@ struct PacketParserTests {
     @Test("UDP to a service/registered dst port is kept")
     func udpServiceKept() {
         let pkt = ethernet(etherType: [0x08, 0x00])
-            + ipv4(proto: 17, src: [192, 168, 40, 10], dst: [224, 0, 0, 251])
-            + udp(srcPort: 5353, dstPort: 5353)   // mDNS
+            + ipv4(proto: 17, src: [192, 168, 40, 10], dst: [10, 0, 0, 1])
+            + udp(srcPort: 5353, dstPort: 5353)   // unicast mDNS to this host (multicast is dropped, see UDPStateTests)
         #expect(full.parse(bytes: pkt, link: .ethernet) != nil)
     }
 

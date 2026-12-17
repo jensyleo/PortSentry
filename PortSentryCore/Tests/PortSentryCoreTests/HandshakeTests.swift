@@ -36,7 +36,7 @@ struct HandshakeTests {
     @Test("Our SYN+ACK is read as accepted, RST and RST+ACK as rejected")
     func parsesAnswers() {
         let ok = parser.parseResponse(bytes: answer(flags: 0x12), link: .ethernet)
-        #expect(ok == TCPResponse(remoteIP: peer, remotePort: 53422, localPort: 22, kind: .accepted))
+        #expect(ok == PacketResponse(remoteIP: peer, remotePort: 53422, localPort: 22, kind: .accepted))
         #expect(parser.parseResponse(bytes: answer(flags: 0x04), link: .ethernet)?.kind == .rejected)
         #expect(parser.parseResponse(bytes: answer(flags: 0x14), link: .ethernet)?.kind == .rejected)
     }

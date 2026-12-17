@@ -8,15 +8,30 @@ public enum LinkLayer: Sendable {
     case raw        // DLT_RAW: the packet starts directly at the IP header
 }
 
-/// How this machine answered an inbound TCP connection attempt.
-public struct TCPResponse: Sendable, Equatable {
+/// How this machine answered an inbound connection attempt (TCP) or datagram (UDP).
+public struct PacketResponse: Sendable, Equatable {
     public enum Kind: Sendable { case accepted, rejected }
-    /// The host that sent the SYN (the destination of our answer).
+    public let proto: NetworkProtocol
+    /// The host that sent the SYN / datagram (the destination of our answer).
     public let remoteIP: String
     public let remotePort: Int
     /// The local port that was targeted (the source of our answer).
     public let localPort: Int
     public let kind: Kind
+
+    public init(proto: NetworkProtocol = .tcp, remoteIP: String, remotePort: Int,
+                localPort: Int, kind: Kind) {
+        self.proto = proto; self.remoteIP = remoteIP; self.remotePort = remotePort
+        self.localPort = localPort; self.kind = kind
+    }
+}
+
+/// A UDP datagram this machine sent: lets inbound datagrams that are replies to
+/// our own traffic be told apart from genuine inbound requests.
+public struct UDPSent: Sendable, Equatable {
+    public let localPort: Int
+    public let remoteIP: String
+    public let remotePort: Int
 }
 
 /// Converts a raw packet (link layer + IP + TCP/UDP) into an `IncomingEvent`.
@@ -42,10 +57,9 @@ public struct PacketParser: Sendable {
     /// Local IPs of the machine, used to drop traffic originated by ourselves.
     public let localIPs: Set<String>
 
-    /// IP protocol numbers to report. **Phase 1 is TCP-only** (`[6]`); UDP (17)
-    /// and ICMP (1 / 58) are parked for a later phase (see PENDING). The UDP/ICMP
-    /// parsing below is kept and unit-tested so it can be re-enabled by passing
-    /// `allProtocols`.
+    /// IP protocol numbers to report: TCP (6) and UDP (17). ICMP (1 / 58) is parked
+    /// for a later phase (see PENDING); its parsing is kept and unit-tested and is
+    /// enabled by passing `allProtocols`.
     public let reportedProtocols: Set<UInt8>
     /// Diagnostic only: report every inbound TCP packet (any flags) instead of
     /// just connection attempts and probes. Used by `pscapture --all`.
@@ -54,7 +68,7 @@ public struct PacketParser: Sendable {
     /// TCP + UDP + ICMPv4 + ICMPv6 (for tests / future phases).
     public static let allProtocols: Set<UInt8> = [6, 17, 1, 58]
 
-    public init(localIPs: Set<String> = [], reportedProtocols: Set<UInt8> = [6],
+    public init(localIPs: Set<String> = [], reportedProtocols: Set<UInt8> = [6, 17],
                 reportAllTCP: Bool = false) {
         self.localIPs = localIPs
         self.reportedProtocols = reportedProtocols
@@ -70,46 +84,84 @@ public struct PacketParser: Sendable {
         }
     }
 
-    /// Parses a packet **sent by this machine** and, if it answers an inbound
-    /// TCP connection attempt, says how: SYN+ACK (accepted) or RST (rejected).
-    /// Everything else (including packets from other hosts) returns `nil`.
-    public func parseResponse(_ pkt: UnsafeRawBufferPointer, link: LinkLayer) -> TCPResponse? {
+    /// Common IP-level view of a packet.
+    private struct IPInfo { let src: String, dst: String, proto: UInt8, transport: Int }
+
+    private func ipInfo(_ pkt: UnsafeRawBufferPointer, link: LinkLayer) -> IPInfo? {
         guard let (ipOffset, version) = ipStart(pkt, link: link) else { return nil }
-        let src: String, dst: String, proto: UInt8, transport: Int
         switch version {
         case 4:
             guard pkt.count >= ipOffset + 20 else { return nil }
             let ihl = Int(pkt[ipOffset] & 0x0F) * 4
             guard ihl >= 20, pkt.count >= ipOffset + ihl else { return nil }
-            proto = pkt[ipOffset + 9]
-            src = ipv4String(pkt, ipOffset + 12)
-            dst = ipv4String(pkt, ipOffset + 16)
-            transport = ipOffset + ihl
+            return IPInfo(src: ipv4String(pkt, ipOffset + 12), dst: ipv4String(pkt, ipOffset + 16),
+                          proto: pkt[ipOffset + 9], transport: ipOffset + ihl)
         case 6:
             guard pkt.count >= ipOffset + 40 else { return nil }
-            proto = pkt[ipOffset + 6]
-            src = ipv6String(pkt, ipOffset + 8)
-            dst = ipv6String(pkt, ipOffset + 24)
-            transport = ipOffset + 40
+            return IPInfo(src: ipv6String(pkt, ipOffset + 8), dst: ipv6String(pkt, ipOffset + 24),
+                          proto: pkt[ipOffset + 6], transport: ipOffset + 40)
         default: return nil
         }
-        guard proto == 6, localIPs.contains(src), !isLocalOrLoopback(dst),
-              pkt.count >= transport + 14 else { return nil }
-        let flags = pkt[transport + 13]
-        let kind: TCPResponse.Kind
-        if flags & Self.rst != 0 {
-            kind = .rejected
-        } else if flags & Self.syn != 0, flags & Self.ack != 0 {
-            kind = .accepted
-        } else {
+    }
+
+    /// Parses a packet **sent by this machine** and, if it answers something
+    /// inbound, says how: TCP SYN+ACK (accepted) / RST (rejected), or an ICMP
+    /// "port unreachable" for a UDP datagram (rejected). Everything else
+    /// (including packets from other hosts) returns `nil`.
+    public func parseResponse(_ pkt: UnsafeRawBufferPointer, link: LinkLayer) -> PacketResponse? {
+        guard let ip = ipInfo(pkt, link: link),
+              localIPs.contains(ip.src), !isLocalOrLoopback(ip.dst) else { return nil }
+        let t = ip.transport
+        switch ip.proto {
+        case 6:
+            guard pkt.count >= t + 14 else { return nil }
+            let flags = pkt[t + 13]
+            let kind: PacketResponse.Kind
+            if flags & Self.rst != 0 {
+                kind = .rejected
+            } else if flags & Self.syn != 0, flags & Self.ack != 0 {
+                kind = .accepted
+            } else {
+                return nil
+            }
+            return PacketResponse(proto: .tcp, remoteIP: ip.dst, remotePort: Int(be16(pkt, t + 2)),
+                                  localPort: Int(be16(pkt, t)), kind: kind)
+        case 1:   // ICMPv4 destination unreachable / port unreachable
+            guard pkt.count >= t + 8 + 20 + 4, pkt[t] == 3, pkt[t + 1] == 3 else { return nil }
+            let inner = t + 8
+            let ihl = Int(pkt[inner] & 0x0F) * 4
+            guard pkt[inner] >> 4 == 4, ihl >= 20, pkt[inner + 9] == 17,
+                  pkt.count >= inner + ihl + 4 else { return nil }
+            return PacketResponse(proto: .udp, remoteIP: ipv4String(pkt, inner + 12),
+                                  remotePort: Int(be16(pkt, inner + ihl)),
+                                  localPort: Int(be16(pkt, inner + ihl + 2)), kind: .rejected)
+        case 58:  // ICMPv6 destination unreachable, code 4 = port unreachable
+            guard pkt.count >= t + 8 + 40 + 4, pkt[t] == 1, pkt[t + 1] == 4 else { return nil }
+            let inner = t + 8
+            guard pkt[inner] >> 4 == 6, pkt[inner + 6] == 17 else { return nil }
+            return PacketResponse(proto: .udp, remoteIP: ipv6String(pkt, inner + 8),
+                                  remotePort: Int(be16(pkt, inner + 40)),
+                                  localPort: Int(be16(pkt, inner + 42)), kind: .rejected)
+        default:
             return nil
         }
-        return TCPResponse(remoteIP: dst, remotePort: Int(be16(pkt, transport + 2)),
-                           localPort: Int(be16(pkt, transport)), kind: kind)
+    }
+
+    /// Parses a UDP datagram **sent by this machine** to a remote host.
+    public func parseUDPSent(_ pkt: UnsafeRawBufferPointer, link: LinkLayer) -> UDPSent? {
+        guard let ip = ipInfo(pkt, link: link), ip.proto == 17,
+              localIPs.contains(ip.src), !isLocalOrLoopback(ip.dst),
+              pkt.count >= ip.transport + 8 else { return nil }
+        return UDPSent(localPort: Int(be16(pkt, ip.transport)), remoteIP: ip.dst,
+                       remotePort: Int(be16(pkt, ip.transport + 2)))
+    }
+
+    public func parseUDPSent(bytes: [UInt8], link: LinkLayer) -> UDPSent? {
+        bytes.withUnsafeBytes { parseUDPSent($0, link: link) }
     }
 
     /// Convenience for tests: parse a response from a byte array.
-    public func parseResponse(bytes: [UInt8], link: LinkLayer) -> TCPResponse? {
+    public func parseResponse(bytes: [UInt8], link: LinkLayer) -> PacketResponse? {
         bytes.withUnsafeBytes { parseResponse($0, link: link) }
     }
 
@@ -204,6 +256,9 @@ public struct PacketParser: Sendable {
             guard pkt.count >= transportOffset + 8 else { return nil }
             let srcPort = Int(be16(pkt, transportOffset))
             let dstPort = Int(be16(pkt, transportOffset + 2))
+            // Discovery chatter (mDNS, SSDP, NetBIOS…) goes to multicast/broadcast: not a
+            // connection aimed at this Mac.
+            guard !Self.isMulticastOrBroadcast(dstIP) else { return nil }
             guard Self.isInboundUDPRequest(srcPort: srcPort, dstPort: dstPort) else { return nil }
             return event(srcIP, srcPort, dstIP, dstPort, .udp, now)
 
@@ -270,6 +325,14 @@ public struct PacketParser: Sendable {
         if control & (fin | psh | urg) == (fin | psh | urg) { return "XMAS scan (FIN+PSH+URG)" }
         if flags & fin != 0, flags & ack == 0 { return "FIN scan (FIN without ACK)" }
         return nil
+    }
+
+    /// Multicast (224.0.0.0/4, ff00::/8) or limited-broadcast destination.
+    static func isMulticastOrBroadcast(_ ip: String) -> Bool {
+        if ip == "255.255.255.255" { return true }
+        if ip.hasPrefix("ff") || ip.hasPrefix("FF") { return ip.contains(":") }
+        if let first = ip.split(separator: ".").first, let n = Int(first), (224...239).contains(n) { return true }
+        return false
     }
 
     /// macOS dynamic/ephemeral port range starts here.

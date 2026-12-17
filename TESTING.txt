@@ -263,3 +263,10 @@ O. Real handshake state (requires the helper reinstalled)
  O2. nc -z <Mac> 9999 (closed) -> state "Rejected", red cross.
  O3. Enable stealth mode (System Settings > Network > Firewall > Options) and probe a closed port -> after ~1.5 s state "No response".
  O4. nc -z <Mac> 8001 while the listener is re-opening (loop of nc -l) -> still "Accepted" or "Rejected", never a wrong green.
+
+P. UDP (requires the helper reinstalled)
+ P1. From another Mac: nc -u -z -w 2 <Mac> 5000 with nothing bound -> "Rejected" (ICMP port unreachable), red UDP icon.
+ P2. On this Mac run nc -u -l 5000, then from the other Mac: echo hi | nc -u -w 1 <Mac> 5000 -> "Accepted" ("Listening"), green UDP icon.
+ P3. Browse the web / run a DNS lookup on this Mac -> no UDP rows for the replies.
+ P4. Normal LAN idle (mDNS/SSDP) -> no UDP rows.
+ P5. Stealth mode on, probe a closed UDP port -> "No response".

@@ -15,14 +15,14 @@ enum NotificationKind: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .connection: return "Inbound connection attempt"
+        case .connection: return "Inbound connection attempt (TCP or UDP)"
         case .scanProbe:  return "Scan probe (NULL / FIN / XMAS…)"
         }
     }
 
     var summary: String {
         switch self {
-        case .connection: return "Someone tried to open a TCP connection to this Mac (SYN)."
+        case .connection: return "Someone tried to open a TCP connection (SYN) or sent a UDP datagram to this Mac."
         case .scanProbe:  return "A packet with flags no real connection uses — typical of port scanners."
         }
     }
@@ -40,13 +40,15 @@ enum NotificationKind: String, CaseIterable, Identifiable {
         event.detail?.hasPrefix("Scan probe") == true ? .scanProbe : .connection
     }
 
-    /// The TCP notice artwork: accepted (something was listening) or rejected (closed port).
-    static func artwork(accepted: Bool) -> NSImage? {
-        NSImage(named: accepted ? "NoticeTCPAccepted" : "NoticeTCPRejected")
+    /// The notice artwork for a protocol: accepted (answered / something listening) or
+    /// rejected (closed port, no answer). TCP and UDP have their own pictures.
+    static func artwork(accepted: Bool, proto: NetworkProtocol = .tcp) -> NSImage? {
+        let name = proto == .udp ? "NoticeUDP" : "NoticeTCP"
+        return NSImage(named: name + (accepted ? "Accepted" : "Rejected"))
     }
 
-    static func artworkData(accepted: Bool) -> Data? {
-        guard let tiff = artwork(accepted: accepted)?.tiffRepresentation else { return nil }
+    static func artworkData(accepted: Bool, proto: NetworkProtocol = .tcp) -> Data? {
+        guard let tiff = artwork(accepted: accepted, proto: proto)?.tiffRepresentation else { return nil }
         return NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:])
     }
 }
