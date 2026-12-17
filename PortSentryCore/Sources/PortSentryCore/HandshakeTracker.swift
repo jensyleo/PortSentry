@@ -20,8 +20,7 @@ public final class HandshakeTracker: @unchecked Sendable {
     /// How long to wait for our answer before calling the attempt unanswered.
     /// Longer than the first SYN retransmit (~1 s) so retries collapse into one.
     public let timeout: TimeInterval
-    /// UDP has no handshake, so its answer (a reply or an ICMP unreachable) may
-    /// take a little longer.
+    /// UDP and ICMP have no handshake, so their answer may take a little longer.
     public let udpTimeout: TimeInterval
 
     /// Hard cap so a SYN flood cannot grow memory without bound.
@@ -69,7 +68,7 @@ public final class HandshakeTracker: @unchecked Sendable {
     public func expire(now: Date = Date()) -> [IncomingEvent] {
         lock.withLock {
             let stale = pending.filter {
-                now.timeIntervalSince($0.value.since) >= ($0.key.proto == .udp ? udpTimeout : timeout)
+                now.timeIntervalSince($0.value.since) >= ($0.key.proto == .tcp ? timeout : udpTimeout)
             }
             for (key, _) in stale {
                 pending.removeValue(forKey: key)
@@ -78,7 +77,11 @@ public final class HandshakeTracker: @unchecked Sendable {
             settledUDP = settledUDP.filter { now.timeIntervalSince($0.value) < udpQuietPeriod }
             return stale.values.map(\.event)
                 .sorted { $0.timestamp < $1.timestamp }
-                .map { $0.resolved(action: .unanswered, detail: "No response (filtered or stealth)") }
+                .map {
+                    // ICMP keeps its message type ("echo request (ping)") as the detail.
+                    $0.resolved(action: .unanswered,
+                                detail: $0.proto == .icmp ? nil : "No response (filtered or stealth)")
+                }
         }
     }
 

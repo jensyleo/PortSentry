@@ -15,14 +15,14 @@ enum NotificationKind: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .connection: return "Inbound connection attempt (TCP or UDP)"
+        case .connection: return "Inbound connection attempt (TCP, UDP or ICMP)"
         case .scanProbe:  return "Scan probe (NULL / FIN / XMAS…)"
         }
     }
 
     var summary: String {
         switch self {
-        case .connection: return "Someone tried to open a TCP connection (SYN) or sent a UDP datagram to this Mac."
+        case .connection: return "Someone tried to open a TCP connection (SYN), sent a UDP datagram or pinged (ICMP) this Mac."
         case .scanProbe:  return "A packet with flags no real connection uses — typical of port scanners."
         }
     }
@@ -41,9 +41,14 @@ enum NotificationKind: String, CaseIterable, Identifiable {
     }
 
     /// The notice artwork for a protocol: accepted (answered / something listening) or
-    /// rejected (closed port, no answer). TCP and UDP have their own pictures.
+    /// rejected (closed port, no answer). TCP, UDP and ICMP have their own pictures.
     static func artwork(accepted: Bool, proto: NetworkProtocol = .tcp) -> NSImage? {
-        let name = proto == .udp ? "NoticeUDP" : "NoticeTCP"
+        let name: String
+        switch proto {
+        case .tcp: name = "NoticeTCP"
+        case .udp: name = "NoticeUDP"
+        case .icmp: name = "NoticeICMP"
+        }
         return NSImage(named: name + (accepted ? "Accepted" : "Rejected"))
     }
 

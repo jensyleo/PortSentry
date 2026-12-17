@@ -57,9 +57,7 @@ public struct PacketParser: Sendable {
     /// Local IPs of the machine, used to drop traffic originated by ourselves.
     public let localIPs: Set<String>
 
-    /// IP protocol numbers to report: TCP (6) and UDP (17). ICMP (1 / 58) is parked
-    /// for a later phase (see PENDING); its parsing is kept and unit-tested and is
-    /// enabled by passing `allProtocols`.
+    /// IP protocol numbers to report: TCP (6), UDP (17) and ICMP (1 / 58).
     public let reportedProtocols: Set<UInt8>
     /// Diagnostic only: report every inbound TCP packet (any flags) instead of
     /// just connection attempts and probes. Used by `pscapture --all`.
@@ -71,7 +69,7 @@ public struct PacketParser: Sendable {
     /// Interface the packets come from, stamped on every event.
     public let interface: String?
 
-    public init(localIPs: Set<String> = [], interface: String? = nil, reportedProtocols: Set<UInt8> = [6, 17],
+    public init(localIPs: Set<String> = [], interface: String? = nil, reportedProtocols: Set<UInt8> = [6, 17, 1, 58],
                 reportAllTCP: Bool = false) {
         self.localIPs = localIPs
         self.interface = interface
@@ -130,7 +128,12 @@ public struct PacketParser: Sendable {
             }
             return PacketResponse(proto: .tcp, remoteIP: ip.dst, remotePort: Int(be16(pkt, t + 2)),
                                   localPort: Int(be16(pkt, t)), kind: kind)
-        case 1:   // ICMPv4 destination unreachable / port unreachable
+        case 1:   // ICMPv4
+            guard pkt.count >= t + 4 else { return nil }
+            if pkt[t] == 0 {   // echo reply: this Mac answered a ping
+                return PacketResponse(proto: .icmp, remoteIP: ip.dst, remotePort: 0, localPort: 0, kind: .accepted)
+            }
+            // destination unreachable / port unreachable for a UDP datagram
             guard pkt.count >= t + 8 + 20 + 4, pkt[t] == 3, pkt[t + 1] == 3 else { return nil }
             let inner = t + 8
             let ihl = Int(pkt[inner] & 0x0F) * 4
@@ -139,7 +142,12 @@ public struct PacketParser: Sendable {
             return PacketResponse(proto: .udp, remoteIP: ipv4String(pkt, inner + 12),
                                   remotePort: Int(be16(pkt, inner + ihl)),
                                   localPort: Int(be16(pkt, inner + ihl + 2)), kind: .rejected)
-        case 58:  // ICMPv6 destination unreachable, code 4 = port unreachable
+        case 58:  // ICMPv6
+            guard pkt.count >= t + 4 else { return nil }
+            if pkt[t] == 129 {   // echo reply
+                return PacketResponse(proto: .icmp, remoteIP: ip.dst, remotePort: 0, localPort: 0, kind: .accepted)
+            }
+            // destination unreachable, code 4 = port unreachable
             guard pkt.count >= t + 8 + 40 + 4, pkt[t] == 1, pkt[t + 1] == 4 else { return nil }
             let inner = t + 8
             guard pkt[inner] >> 4 == 6, pkt[inner + 6] == 17 else { return nil }
@@ -266,16 +274,17 @@ public struct PacketParser: Sendable {
         case 1: // ICMPv4
             guard pkt.count >= transportOffset + 4 else { return nil }
             let type = pkt[transportOffset]
-            // Drop replies/errors to our own outbound traffic; keep inbound-
-            // initiated types (echo request, solicitations, …).
-            guard !Self.icmpv4ReplyTypes.contains(type) else { return nil }
+            // Only requests aimed at this Mac (ping, timestamp, info, address mask);
+            // replies/errors to our own traffic are never reported.
+            guard Self.icmpv4RequestTypes.contains(type) else { return nil }
             return event(srcIP, 0, dstIP, 0, .icmp, now,
                          detail: Self.icmpv4Detail(type: type))
 
         case 58: // ICMPv6
             guard pkt.count >= transportOffset + 4 else { return nil }
             let type = pkt[transportOffset]
-            guard !Self.icmpv6ReplyTypes.contains(type) else { return nil }
+            // Echo request only: neighbor/router discovery is link plumbing, not a probe.
+            guard Self.icmpv6RequestTypes.contains(type) else { return nil }
             return event(srcIP, 0, dstIP, 0, .icmp, now,
                          detail: Self.icmpv6Detail(type: type))
 
@@ -349,14 +358,14 @@ public struct PacketParser: Sendable {
         return true
     }
 
-    /// ICMPv4 types that are replies/errors to our own outbound traffic (dropped
-    /// so only inbound-initiated ICMP is reported): echo reply, dest unreachable,
-    /// source quench, redirect, time exceeded, parameter problem, timestamp reply.
-    static let icmpv4ReplyTypes: Set<UInt8> = [0, 3, 4, 5, 11, 12, 14, 16, 18]
+    /// ICMPv4 requests worth reporting: echo request (ping), timestamp, information
+    /// and address-mask requests. Everything else is a reply, an error to our own
+    /// traffic, or router chatter.
+    static let icmpv4RequestTypes: Set<UInt8> = [8, 13, 15, 17]
 
-    /// ICMPv6 reply/error types: dest unreachable, packet too big, time exceeded,
-    /// parameter problem, echo reply, redirect.
-    static let icmpv6ReplyTypes: Set<UInt8> = [1, 2, 3, 4, 129, 137]
+    /// ICMPv6 requests worth reporting: echo request only (neighbor and router
+    /// discovery, types 133-137, keep IPv6 networking working and are ignored).
+    static let icmpv6RequestTypes: Set<UInt8> = [128]
 
     // Human-readable names for the most common ICMP types (informational).
     private static func icmpv4Detail(type: UInt8) -> String {
@@ -367,6 +376,8 @@ public struct PacketParser: Sendable {
         case 8:  return "ICMP echo request (ping)"
         case 11: return "ICMP time exceeded"
         case 13: return "ICMP timestamp request"
+        case 15: return "ICMP information request"
+        case 17: return "ICMP address mask request"
         default: return "ICMP type \(type)"
         }
     }

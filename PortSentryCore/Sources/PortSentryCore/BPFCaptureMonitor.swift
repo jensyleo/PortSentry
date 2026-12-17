@@ -139,8 +139,7 @@ public final class BPFCaptureMonitor: @unchecked Sendable {
                     // mode are reported at once. UDP replies to our own traffic are dropped.
                     if event.proto == .udp, flows.isReply(event) {
                         // not an inbound attempt
-                    } else if reportAllTCP || event.detail != nil
-                                || (event.proto != .tcp && event.proto != .udp) {
+                    } else if reportAllTCP || event.detail?.hasPrefix("Scan probe") == true {
                         continuation.yield(event)
                     } else {
                         tracker.track(event)

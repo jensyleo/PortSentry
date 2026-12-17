@@ -357,15 +357,16 @@ final class AppModel {
     }
 
     /// Presents an alert in the chosen style (no cooldown — callers apply it).
-    /// Icon state for a TCP or UDP notice: the real answer when the helper reported
+    /// Icon state for a TCP, UDP or ICMP notice: the real answer when the helper reported
     /// one (accepted; rejected or silence not), otherwise the older approximation
-    /// (something listens on the port). `nil` for other protocols.
+    /// (something listens on the port).
     static func noticeAccepted(_ event: IncomingEvent) -> Bool? {
-        guard event.proto == .tcp || event.proto == .udp else { return nil }
         switch event.action {
         case .accepted: return true
         case .rejected, .unanswered: return false
-        default: return event.processName != nil
+        default:
+            // No answer recorded: ICMP has no port to listen on, so it counts as unanswered.
+            return event.proto == .icmp ? false : event.processName != nil
         }
     }
 

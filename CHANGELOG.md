@@ -7,6 +7,7 @@ All notable changes to **PortSentry**. Format based on
 ## [Unreleased]
 
 ### Added
+- ICMP: inbound requests aimed at this Mac are reported with their own icons — echo request (ping), timestamp, information and address-mask requests, and IPv6 echo request. A ping is Accepted when this Mac sends the echo reply and No response otherwise. Replies/errors to this Mac's own traffic and IPv6 neighbor/router discovery are ignored. Needs the helper reinstalled.
 - Settings > Capture > "Ignore broadcast and multicast traffic": TCP, UDP and ICMP each get a Broadcast and a Multicast checkbox (all on by default). Broadcast is 255.255.255.255 or the subnet's address (e.g. 192.168.1.255); multicast is 224.0.0.0/4 and ff00::/8 — device-discovery chatter (mDNS, SSDP, NetBIOS). Rows already saved stay.
 - Interface column: the network interface a packet arrived on, shown as `en0 (Wi-Fi)`. It is also stored and exported (CSV `interface`). Needs the helper reinstalled; older rows show a dash.
 - The event table's columns can be shown, hidden and reordered (header right-click, the toolbar Columns menu, or dragging headers) and the choice is remembered; Reset Columns restores the default.

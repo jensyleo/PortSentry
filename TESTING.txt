@@ -279,3 +279,9 @@ Q. Interface column and table columns (interface needs the helper reinstalled)
  Q2. Right-click the table header (or toolbar Columns menu): hide Host and Flags, then show them again.
  Q2b. Drag the Interface header next to Source; quit and relaunch: the order and hidden columns are kept.
  Q3. Columns > Reset Columns restores the default order and shows everything.
+
+R. ICMP (requires the helper reinstalled)
+ R1. From another Mac: ping -c 3 <Mac> -> rows "ICMP echo request (ping)", state Accepted (green ICMP icon, traffic light), no port shown.
+ R2. Turn on stealth mode (System Settings > Network > Firewall > Options) and ping again -> "No response" (red). Turn it off afterwards.
+ R3. Idle network: no ICMP rows from IPv6 neighbor/router discovery.
+ R4. Settings > Capture: uncheck ICMP > Broadcast and run ping -b / ping to 255.255.255.255 from another Mac -> rows appear; re-check it.

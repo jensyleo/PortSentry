@@ -46,7 +46,7 @@ struct EventTable: View {
             TableColumn("Source") { (event: IncomingEvent) in
                 // Address and ephemeral source port together (IPv6 in brackets).
                 let host = event.srcIP.contains(":") ? "[\(event.srcIP)]" : event.srcIP
-                Text(verbatim: "\(host):\(event.srcPort)").monospaced()
+                Text(verbatim: event.proto == .icmp ? host : "\(host):\(event.srcPort)").monospaced()
             }
             .width(min: 150, ideal: 200)
             .customizationID("source")
@@ -58,7 +58,7 @@ struct EventTable: View {
             .customizationID("dstIP")
 
             TableColumn("Dst port") { (event: IncomingEvent) in
-                Text(verbatim: String(event.dstPort)).monospacedDigit()
+                Text(verbatim: event.proto == .icmp ? "—" : String(event.dstPort)).monospacedDigit()
             }
             .width(80)
             .customizationID("dstPort")

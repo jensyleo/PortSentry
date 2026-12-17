@@ -3,7 +3,7 @@
 A native macOS app that **monitors inbound network activity in near real time**
 and reports every incoming **TCP** connection attempt toward **any port**,
 whether or not a service is listening. Built from scratch with modern
-Apple-native technologies. (ICMP is a later phase — see below.)
+Apple-native technologies. 
 
 > Original work. Built and tested on **macOS 26 (Tahoe), Apple Silicon
 > (M-series)**. Minimum deployment target: **macOS 26 (Tahoe)**. The
@@ -23,8 +23,8 @@ shows a Gatekeeper warning on first launch) are attached to each
 
 ## Status
 
-🚧 **Basic phase — working.** Reports inbound **TCP** connection attempts and **UDP**
-datagrams to any port. ICMP is parked for a later phase.
+🚧 **Basic phase — working.** Reports inbound **TCP** connection attempts, **UDP**
+datagrams and **ICMP** requests.
 
 | Component | State |
 |---|---|
@@ -41,7 +41,7 @@ See the [CHANGELOG](CHANGELOG.md) for the detailed history.
 For every inbound attempt, PortSentry enriches the raw packet with:
 
 - Source IP · Source port · Destination IP · Destination port
-- Protocol (TCP and UDP; ICMP in a later phase)
+- Protocol (TCP, UDP and ICMP)
 - **Interface** the packet arrived on (e.g. `en0 (Wi-Fi)`)
 - Timestamp · Direction · **Event state** — *Accepted* (this Mac answered SYN+ACK), *Rejected* (answered RST) or *No response* (no answer: firewall drop or stealth mode)
 - **Service name** for the destination port (e.g. `SSH`, `HTTPS`)
@@ -102,7 +102,7 @@ discovery chatter (mDNS, SSDP…) can be ignored — broadcast and multicast sep
 when this Mac sends an ICMP "port unreachable", and *No response* otherwise.
 More datagrams of the same stream within 30 s add no extra rows.
 
-ICMP is deferred to a later phase.
+**ICMP:** only requests aimed at this Mac are reported — echo request (ping), timestamp, information and address-mask requests, and IPv6 echo request. Replies and errors to this Mac's own traffic, and IPv6 neighbor/router discovery, are ignored. A ping is *Accepted* when this Mac sends the echo reply and *No response* otherwise (firewall drop or stealth mode); ICMP has no port, so it is never *Rejected*.
 
 ## Why a privileged helper (the security model)
 
@@ -248,7 +248,7 @@ The `/dev/bpf*` devices return to `root:wheel 0600` on the next boot.
   category, owning process), configurable/reorderable notification fields,
   CSV/JSON export, privileged helper with in-app install/update/uninstall,
   Dock/menu-bar/no-icon modes, app icon.
-- **Next:** ICMP support, detection engine (port scan / flood),
+- **Next:** detection engine (port scan / flood),
   firewall-block events,
   live-configurable capture interface.
 - **Later:** statistics & charts, whitelists/blacklists, whois, threat intel,

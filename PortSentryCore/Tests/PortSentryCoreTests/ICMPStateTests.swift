@@ -1,0 +1,71 @@
+import Testing
+import Foundation
+@testable import PortSentryCore
+
+@Suite("ICMP outcome")
+struct ICMPStateTests {
+
+    private let me: [UInt8] = [192, 168, 1, 20], peer: [UInt8] = [192, 168, 1, 55]
+    private var parser: PacketParser { PacketParser(localIPs: ["192.168.1.20"]) }
+
+    private func eth() -> [UInt8] { [UInt8](repeating: 0, count: 12) + [0x08, 0x00] }
+    private func ip(src: [UInt8], dst: [UInt8]) -> [UInt8] {
+        var h = [UInt8](repeating: 0, count: 20)
+        h[0] = 0x45; h[9] = 1
+        h[12...15] = src[0...3]; h[16...19] = dst[0...3]
+        return h
+    }
+    private func icmp(_ type: UInt8, from: [UInt8], to: [UInt8]) -> [UInt8] {
+        eth() + ip(src: from, dst: to) + [type, 0, 0, 0, 0, 1, 0, 1]
+    }
+    private func inbound(_ type: UInt8) -> IncomingEvent? {
+        parser.parse(bytes: icmp(type, from: peer, to: me), link: .ethernet)
+    }
+
+    @Test("Requests aimed at this Mac are reported; replies, errors and redirects are not")
+    func reportedTypes() {
+        #expect(inbound(8)?.detail == "ICMP echo request (ping)")
+        #expect(inbound(13)?.detail == "ICMP timestamp request")
+        #expect(inbound(15)?.detail == "ICMP information request")
+        #expect(inbound(17)?.detail == "ICMP address mask request")
+        for type: UInt8 in [0, 3, 5, 11, 12] { #expect(inbound(type) == nil) }
+    }
+
+    @Test("IPv6 neighbor and router discovery are not reported, a ping is")
+    func ipv6() {
+        func v6(_ type: UInt8) -> IncomingEvent? {
+            var h = [UInt8](repeating: 0, count: 40)
+            h[0] = 0x60; h[6] = 58; h[8] = 0x20; h[9] = 0x01; h[24] = 0xfe; h[25] = 0x80
+            let pkt = [UInt8](repeating: 0, count: 12) + [0x86, 0xDD] + h + [type, 0, 0, 0, 0, 1, 0, 1]
+            return PacketParser().parse(bytes: pkt, link: .ethernet)
+        }
+        #expect(v6(128) != nil)
+        for type: UInt8 in [133, 134, 135, 136, 137, 129] { #expect(v6(type) == nil) }
+    }
+
+    @Test("The echo reply we send is an Accepted answer for that host")
+    func echoReply() throws {
+        let r = try #require(parser.parseResponse(bytes: icmp(0, from: me, to: peer), link: .ethernet))
+        #expect(r == PacketResponse(proto: .icmp, remoteIP: "192.168.1.55", remotePort: 0,
+                                    localPort: 0, kind: .accepted))
+        // An echo request from us (our own ping) is not an answer.
+        #expect(parser.parseResponse(bytes: icmp(8, from: me, to: peer), link: .ethernet) == nil)
+    }
+
+    @Test("Ping then echo reply settles Accepted; no reply becomes No response and keeps the type")
+    func lifecycle() throws {
+        let tracker = HandshakeTracker()
+        let t0 = Date()
+        let ping = try #require(inbound(8))
+        #expect(tracker.track(ping, now: t0))
+        let reply = try #require(parser.parseResponse(bytes: icmp(0, from: me, to: peer), link: .ethernet))
+        let done = try #require(tracker.resolve(reply, now: t0))
+        #expect(done.action == .accepted)
+        #expect(done.detail == "ICMP echo request (ping)")
+
+        tracker.track(try #require(inbound(8)), now: t0.addingTimeInterval(40))
+        let late = tracker.expire(now: t0.addingTimeInterval(42.5))
+        #expect(late.first?.action == .unanswered)
+        #expect(late.first?.detail == "ICMP echo request (ping)")
+    }
+}

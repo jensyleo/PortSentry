@@ -112,9 +112,9 @@ struct UDPStateTests {
                                     remotePort: 40000, localPort: 5000, kind: .rejected))
     }
 
-    @Test("Other ICMP we send (echo reply) is not an answer")
+    @Test("Other ICMP we send (time exceeded) is not an answer")
     func otherICMPIgnored() {
-        let pkt = eth() + ip(proto: 1, src: me, dst: peer) + [0, 0, 0, 0, 0, 0, 0, 0]
+        let pkt = eth() + ip(proto: 1, src: me, dst: peer) + [11, 0, 0, 0, 0, 0, 0, 0]
         #expect(parser.parseResponse(bytes: pkt, link: .ethernet) == nil)
     }
 
