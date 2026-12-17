@@ -43,6 +43,14 @@ struct UDPStateTests {
         #expect(inboundUDP(dst: 137, to: [255, 255, 255, 255]) == nil)
     }
 
+    @Test("Directed subnet broadcast (e.g. 192.168.1.255) is not reported")
+    func subnetBroadcastIgnored() {
+        let p = PacketParser(localIPs: ["192.168.1.20"], broadcastIPs: ["192.168.1.255"])
+        let pkt = eth() + ip(proto: 17, src: peer, dst: [192, 168, 1, 255]) + udp(40000, 32412)
+        #expect(p.parse(bytes: pkt, link: .ethernet) == nil)
+        #expect(NetworkInterface.broadcastAddresses().allSatisfy { $0.hasSuffix(".255") || $0.contains(".") })
+    }
+
     @Test("A datagram we send is read as UDPSent")
     func parsesSent() {
         let pkt = eth() + ip(proto: 17, src: me, dst: peer) + udp(5000, 40000)

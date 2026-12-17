@@ -7,7 +7,7 @@ All notable changes to **PortSentry**. Format based on
 ## [Unreleased]
 
 ### Added
-- UDP: inbound datagrams are now reported, with their own Accepted / Rejected icons. State comes from how this Mac answers: a reply or a bound port (Accepted), an ICMP port-unreachable (Rejected), otherwise No response. Replies to this Mac's own UDP traffic (DNS, QUIC, NTP…) are recognised through a flow table and not reported; multicast/broadcast discovery is ignored; further datagrams of the same stream within 30 s add no rows. Needs the helper reinstalled (Settings > Helper).
+- UDP: inbound datagrams are now reported, with their own Accepted / Rejected icons. State comes from how this Mac answers: a reply or a bound port (Accepted), an ICMP port-unreachable (Rejected), otherwise No response. Replies to this Mac's own UDP traffic (DNS, QUIC, NTP…) are recognised through a flow table and not reported; multicast and broadcast discovery (including the subnet broadcast, e.g. 192.168.1.255) is ignored; further datagrams of the same stream within 30 s add no rows. Needs the helper reinstalled (Settings > Helper).
 
 ## [1.1.0] - 2026-12-16
 
