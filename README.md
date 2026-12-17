@@ -42,6 +42,7 @@ For every inbound attempt, PortSentry enriches the raw packet with:
 
 - Source IP · Source port · Destination IP · Destination port
 - Protocol (TCP and UDP; ICMP in a later phase)
+- **Interface** the packet arrived on (e.g. `en0 (Wi-Fi)`)
 - Timestamp · Direction · **Event state** — *Accepted* (this Mac answered SYN+ACK), *Rejected* (answered RST) or *No response* (no answer: firewall drop or stealth mode)
 - **Service name** for the destination port (e.g. `SSH`, `HTTPS`)
 - **Reverse-DNS host** for the source IP (resolved asynchronously, cached)
@@ -96,7 +97,7 @@ response*).
 genuine inbound datagram is told apart from a reply to this Mac's own traffic
 (DNS, QUIC, NTP…): a datagram from the remote address and port a local port
 just talked to is a reply and is not reported. Multicast and broadcast
-discovery chatter (mDNS, SSDP…) can be ignored for every protocol with **Settings ▸ Capture ▸ Ignore broadcast and multicast traffic** (on by default). An inbound datagram is settled as
+discovery chatter (mDNS, SSDP…) can be ignored — broadcast and multicast separately for TCP, UDP and ICMP — in **Settings ▸ Capture ▸ Ignore broadcast and multicast traffic** (all on by default). An inbound datagram is settled as
 *Accepted* when this Mac answers or something is bound to the port, *Rejected*
 when this Mac sends an ICMP "port unreachable", and *No response* otherwise.
 More datagrams of the same stream within 30 s add no extra rows.

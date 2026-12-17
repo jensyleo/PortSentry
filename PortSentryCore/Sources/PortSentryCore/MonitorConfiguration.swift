@@ -37,9 +37,9 @@ public struct MonitorConfiguration: Sendable, Codable, Equatable {
     /// Whitelist: trusted IPs (recorded as info, never alert).
     public var whitelistedIPs: Set<String>
 
-    /// Drop traffic addressed to a broadcast or multicast address (mDNS, SSDP,
-    /// NetBIOS, discovery chatter) for every protocol. On by default.
-    public var ignoreBroadcastMulticast: Bool
+    /// Which broadcast / multicast traffic (mDNS, SSDP, NetBIOS, discovery chatter) to
+    /// drop, per protocol. Everything on by default.
+    public var discoveryFilter: DiscoveryFilter
 
     // MARK: Alerts
 
@@ -60,7 +60,7 @@ public struct MonitorConfiguration: Sendable, Codable, Equatable {
         sensitivePorts: Set<Int> = MonitorConfiguration.defaultSensitivePorts,
         ignoredIPs: Set<String> = [],
         whitelistedIPs: Set<String> = [],
-        ignoreBroadcastMulticast: Bool = true,
+        discoveryFilter: DiscoveryFilter = DiscoveryFilter(),
         notificationsEnabled: Bool = true,
         soundEnabled: Bool = false,
         minimumNotificationSeverity: Severity = .warning,
@@ -75,7 +75,7 @@ public struct MonitorConfiguration: Sendable, Codable, Equatable {
         self.sensitivePorts = sensitivePorts
         self.ignoredIPs = ignoredIPs
         self.whitelistedIPs = whitelistedIPs
-        self.ignoreBroadcastMulticast = ignoreBroadcastMulticast
+        self.discoveryFilter = discoveryFilter
         self.notificationsEnabled = notificationsEnabled
         self.soundEnabled = soundEnabled
         self.minimumNotificationSeverity = minimumNotificationSeverity
@@ -96,7 +96,7 @@ public struct MonitorConfiguration: Sendable, Codable, Equatable {
         sensitivePorts = try c.decodeIfPresent(Set<Int>.self, forKey: .sensitivePorts) ?? d.sensitivePorts
         ignoredIPs = try c.decodeIfPresent(Set<String>.self, forKey: .ignoredIPs) ?? d.ignoredIPs
         whitelistedIPs = try c.decodeIfPresent(Set<String>.self, forKey: .whitelistedIPs) ?? d.whitelistedIPs
-        ignoreBroadcastMulticast = try c.decodeIfPresent(Bool.self, forKey: .ignoreBroadcastMulticast) ?? d.ignoreBroadcastMulticast
+        discoveryFilter = try c.decodeIfPresent(DiscoveryFilter.self, forKey: .discoveryFilter) ?? d.discoveryFilter
         notificationsEnabled = try c.decodeIfPresent(Bool.self, forKey: .notificationsEnabled) ?? d.notificationsEnabled
         soundEnabled = try c.decodeIfPresent(Bool.self, forKey: .soundEnabled) ?? d.soundEnabled
         minimumNotificationSeverity = try c.decodeIfPresent(Severity.self, forKey: .minimumNotificationSeverity) ?? d.minimumNotificationSeverity

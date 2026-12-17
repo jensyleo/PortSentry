@@ -54,14 +54,44 @@ struct UDPStateTests {
         #expect(!TrafficScope.isBroadcastOrMulticast("10.4.200.149", subnetBroadcasts: []))
     }
 
-    @Test("The setting defaults to on and old saved settings load with it on")
+    @Test("Broadcast and multicast are told apart")
+    func kinds() {
+        #expect(TrafficScope.kind(of: "224.0.0.251") == .multicast)
+        #expect(TrafficScope.kind(of: "ff02::fb") == .multicast)
+        #expect(TrafficScope.kind(of: "255.255.255.255") == .broadcast)
+        #expect(TrafficScope.kind(of: "10.4.200.255", subnetBroadcasts: ["10.4.200.255"]) == .broadcast)
+        #expect(TrafficScope.kind(of: "10.4.200.7", subnetBroadcasts: ["10.4.200.255"]) == nil)
+    }
+
+    @Test("Each protocol and kind can be switched independently")
+    func perProtocolFilter() throws {
+        var f = DiscoveryFilter()
+        #expect(f.ignores(proto: .udp, kind: .multicast))
+        f.udpMulticast = false
+        #expect(!f.ignores(proto: .udp, kind: .multicast))
+        #expect(f.ignores(proto: .udp, kind: .broadcast))
+        #expect(f.ignores(proto: .tcp, kind: .multicast))
+        #expect(f.ignores(proto: .icmp, kind: .broadcast))
+
+        // An event is judged on its own protocol and destination.
+        let subnet: Set<String> = ["192.168.1.255"]
+        let mdns = try #require(inboundUDP(dst: 5353, to: [224, 0, 0, 251]))
+        let netbios = try #require(inboundUDP(dst: 137, to: [192, 168, 1, 255]))
+        #expect(!f.ignores(mdns, subnetBroadcasts: subnet))      // UDP multicast now allowed
+        #expect(f.ignores(netbios, subnetBroadcasts: subnet))    // UDP broadcast still ignored
+        #expect(!f.ignores(try #require(inboundUDP()), subnetBroadcasts: subnet))  // unicast
+    }
+
+    @Test("Defaults are all on, and old saved settings load with them on")
     func settingDefault() throws {
-        #expect(MonitorConfiguration().ignoreBroadcastMulticast)
+        let d = DiscoveryFilter()
+        #expect(d.tcpBroadcast && d.tcpMulticast && d.udpBroadcast && d.udpMulticast
+                && d.icmpBroadcast && d.icmpMulticast)
         let old = try JSONDecoder().decode(MonitorConfiguration.self, from: Data("{}".utf8))
-        #expect(old.ignoreBroadcastMulticast)
-        var off = MonitorConfiguration(); off.ignoreBroadcastMulticast = false
-        let round = try JSONDecoder().decode(MonitorConfiguration.self, from: JSONEncoder().encode(off))
-        #expect(!round.ignoreBroadcastMulticast)
+        #expect(old.discoveryFilter == DiscoveryFilter())
+        var cfg = MonitorConfiguration(); cfg.discoveryFilter.icmpMulticast = false
+        let round = try JSONDecoder().decode(MonitorConfiguration.self, from: JSONEncoder().encode(cfg))
+        #expect(!round.discoveryFilter.icmpMulticast && round.discoveryFilter.udpMulticast)
     }
 
     @Test("A datagram we send is read as UDPSent")

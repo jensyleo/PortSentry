@@ -7,7 +7,9 @@ All notable changes to **PortSentry**. Format based on
 ## [Unreleased]
 
 ### Added
-- Settings > Capture > "Ignore broadcast and multicast traffic" (on by default): skips TCP, UDP and ICMP addressed to a broadcast address (255.255.255.255 or the subnet's, e.g. 192.168.1.255) or a multicast group, which is device-discovery chatter (mDNS, SSDP, NetBIOS). Turn it off to record it. Rows already saved stay.
+- Settings > Capture > "Ignore broadcast and multicast traffic": TCP, UDP and ICMP each get a Broadcast and a Multicast checkbox (all on by default). Broadcast is 255.255.255.255 or the subnet's address (e.g. 192.168.1.255); multicast is 224.0.0.0/4 and ff00::/8 — device-discovery chatter (mDNS, SSDP, NetBIOS). Rows already saved stay.
+- Interface column: the network interface a packet arrived on, shown as `en0 (Wi-Fi)`. It is also stored and exported (CSV `interface`). Needs the helper reinstalled; older rows show a dash.
+- The event table's columns can be shown, hidden and reordered (header right-click, the toolbar Columns menu, or dragging headers) and the choice is remembered; Reset Columns restores the default.
 - UDP: inbound datagrams are now reported, with their own Accepted / Rejected icons. State comes from how this Mac answers: a reply or a bound port (Accepted), an ICMP port-unreachable (Rejected), otherwise No response. Replies to this Mac's own UDP traffic (DNS, QUIC, NTP…) are recognised through a flow table and not reported;  further datagrams of the same stream within 30 s add no rows. Needs the helper reinstalled (Settings > Helper).
 
 ## [1.1.0] - 2026-12-16

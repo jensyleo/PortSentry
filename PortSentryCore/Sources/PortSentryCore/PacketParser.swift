@@ -68,9 +68,13 @@ public struct PacketParser: Sendable {
     /// TCP + UDP + ICMPv4 + ICMPv6 (for tests / future phases).
     public static let allProtocols: Set<UInt8> = [6, 17, 1, 58]
 
-    public init(localIPs: Set<String> = [], reportedProtocols: Set<UInt8> = [6, 17],
+    /// Interface the packets come from, stamped on every event.
+    public let interface: String?
+
+    public init(localIPs: Set<String> = [], interface: String? = nil, reportedProtocols: Set<UInt8> = [6, 17],
                 reportAllTCP: Bool = false) {
         self.localIPs = localIPs
+        self.interface = interface
         self.reportedProtocols = reportedProtocols
         self.reportAllTCP = reportAllTCP
     }
@@ -291,7 +295,8 @@ public struct PacketParser: Sendable {
             proto: proto, action: .attempt,
             severity: severity, source: .packetCapture,
             detail: detail,
-            tcpFlags: tcpFlags
+            tcpFlags: tcpFlags,
+            interface: interface
         )
     }
 

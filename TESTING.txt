@@ -270,5 +270,12 @@ P. UDP (requires the helper reinstalled)
  P3. Browse the web / run a DNS lookup on this Mac -> no UDP rows for the replies.
  P4. Normal LAN idle (mDNS/SSDP) -> no UDP rows.
  P5. Stealth mode on, probe a closed UDP port -> "No response".
- P6. Settings > Capture > "Ignore broadcast and multicast traffic" ON (default): no rows to x.x.x.255 / 224.x / 239.x (NetBIOS 137/138, SSDP 1900, media-server discovery).
- P7. Turn it OFF: those rows start appearing (they were being sent all along). Turn it back ON.
+ P6. Settings > Capture > "Ignore broadcast and multicast traffic", all boxes ON (default): no rows to x.x.x.255 / 224.x / 239.x (NetBIOS 137/138, SSDP 1900, media-server discovery).
+ P7. Uncheck only UDP > Broadcast: NetBIOS / media-server broadcast rows appear, mDNS (multicast) stays hidden. Re-check it.
+ P8. TCP and ICMP boxes behave the same way for their own traffic (ICMP once it is captured).
+
+Q. Interface column and table columns (interface needs the helper reinstalled)
+ Q1. New rows show "en0 (Wi-Fi)" (or your interface) in the Interface column; old rows show a dash.
+ Q2. Right-click the table header (or toolbar Columns menu): hide Host and Flags, then show them again.
+ Q2b. Drag the Interface header next to Source; quit and relaunch: the order and hidden columns are kept.
+ Q3. Columns > Reset Columns restores the default order and shows everything.

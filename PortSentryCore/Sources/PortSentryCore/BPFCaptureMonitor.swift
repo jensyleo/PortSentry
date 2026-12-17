@@ -63,7 +63,7 @@ public final class BPFCaptureMonitor: @unchecked Sendable {
             let flows = UDPFlowTable()
             let thread = Thread { [weak self] in
                 self?.captureLoop(fd: descriptor, buflen: bufSize,
-                                  link: link, localIPs: localIPs,
+                                  link: link, localIPs: localIPs, interface: ifname,
                                   tracker: tracker, flows: flows, continuation: continuation)
             }
             // Flushes SYNs that never got an answer (firewall drop / stealth).
@@ -96,9 +96,9 @@ public final class BPFCaptureMonitor: @unchecked Sendable {
     // MARK: - Capture loop
 
     private func captureLoop(fd: Int32, buflen: Int, link: LinkLayer,
-                             localIPs: Set<String>, tracker: HandshakeTracker, flows: UDPFlowTable,
+                             localIPs: Set<String>, interface: String, tracker: HandshakeTracker, flows: UDPFlowTable,
                              continuation: AsyncStream<IncomingEvent>.Continuation) {
-        let parser = PacketParser(localIPs: localIPs, reportAllTCP: reportAllTCP)
+        let parser = PacketParser(localIPs: localIPs, interface: interface, reportAllTCP: reportAllTCP)
         let buffer = UnsafeMutableRawPointer.allocate(byteCount: buflen, alignment: 16)
         defer { buffer.deallocate() }
 

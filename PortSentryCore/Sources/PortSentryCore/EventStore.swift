@@ -61,14 +61,15 @@ public actor EventStore {
                 user TEXT,
                 ip_category TEXT,
                 decision TEXT,
-                tcp_flags TEXT
+                tcp_flags TEXT,
+                interface TEXT
             );
         """)
         try EventStore.exec(handle, "CREATE INDEX IF NOT EXISTS idx_events_ts ON events(timestamp DESC);")
         // Best-effort migration for pre-existing tables (ignore "duplicate column").
         for column in [
             "direction TEXT", "service TEXT", "hostname TEXT", "process_name TEXT",
-            "pid INTEGER", "user TEXT", "ip_category TEXT", "decision TEXT", "tcp_flags TEXT"
+            "pid INTEGER", "user TEXT", "ip_category TEXT", "decision TEXT", "tcp_flags TEXT", "interface TEXT"
         ] {
             try? EventStore.exec(handle, "ALTER TABLE events ADD COLUMN \(column);")
         }
@@ -84,8 +85,8 @@ public actor EventStore {
         let sql = """
             INSERT OR REPLACE INTO events
             (id, timestamp, src_ip, src_port, dst_ip, dst_port, protocol, action, severity, source, detail,
-             direction, service, hostname, process_name, pid, user, ip_category, decision, tcp_flags)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?);
+             direction, service, hostname, process_name, pid, user, ip_category, decision, tcp_flags, interface)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?);
         """
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
@@ -118,6 +119,7 @@ public actor EventStore {
         bindText(18, event.ipCategory)
         bindText(19, event.decision.rawValue)
         bindText(20, event.tcpFlags)
+        bindText(21, event.interface)
 
         guard sqlite3_step(stmt) == SQLITE_DONE else {
             throw StoreError.step(String(cString: sqlite3_errmsg(db)))
@@ -128,7 +130,7 @@ public actor EventStore {
 
     /// Returns the `limit` most recent events (descending by time).
     public func recent(limit: Int = 500) throws -> [IncomingEvent] {
-        let sql = "SELECT id,timestamp,src_ip,src_port,dst_ip,dst_port,protocol,action,severity,source,detail,direction,service,hostname,process_name,pid,user,ip_category,decision,tcp_flags FROM events ORDER BY timestamp DESC LIMIT ?;"
+        let sql = "SELECT id,timestamp,src_ip,src_port,dst_ip,dst_port,protocol,action,severity,source,detail,direction,service,hostname,process_name,pid,user,ip_category,decision,tcp_flags,interface FROM events ORDER BY timestamp DESC LIMIT ?;"
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
             throw StoreError.prepare(String(cString: sqlite3_errmsg(db)))
@@ -197,7 +199,8 @@ public actor EventStore {
             user: optText(16),
             ipCategory: optText(17),
             decision: decision,
-            tcpFlags: optText(19)
+            tcpFlags: optText(19),
+            interface: optText(20)
         )
     }
 

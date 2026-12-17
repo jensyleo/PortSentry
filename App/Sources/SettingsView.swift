@@ -76,11 +76,16 @@ struct SettingsView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Section {
-                    Toggle("Ignore broadcast and multicast traffic", isOn: $model.config.ignoreBroadcastMulticast)
+                    discoveryRow("TCP", broadcast: $model.config.discoveryFilter.tcpBroadcast,
+                                 multicast: $model.config.discoveryFilter.tcpMulticast)
+                    discoveryRow("UDP", broadcast: $model.config.discoveryFilter.udpBroadcast,
+                                 multicast: $model.config.discoveryFilter.udpMulticast)
+                    discoveryRow("ICMP", broadcast: $model.config.discoveryFilter.icmpBroadcast,
+                                 multicast: $model.config.discoveryFilter.icmpMulticast)
                 } header: {
-                    Text("Discovery traffic")
+                    Text("Ignore broadcast and multicast traffic")
                 } footer: {
-                    Text("Skips TCP, UDP and ICMP sent to a broadcast address (255.255.255.255 or your network's, e.g. 192.168.1.255) or to a multicast group (224.0.0.0/4, ff00::/8). That is device-discovery chatter — mDNS, SSDP, NetBIOS, media servers announcing themselves — not connections aimed at this Mac. Turn it off to record it. Rows already saved stay.")
+                    Text("Checked = not recorded. Broadcast is traffic to 255.255.255.255 or your network's broadcast address (e.g. 192.168.1.255); multicast is traffic to a group address (224.0.0.0/4, ff00::/8). Both are device-discovery chatter — mDNS, SSDP, NetBIOS, media servers announcing themselves — not connections aimed at this Mac. Uncheck to record it. Rows already saved stay.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Section {
@@ -217,5 +222,16 @@ struct SettingsView: View {
         """
         alert.addButton(withTitle: "OK")
         alert.runModal()
+    }
+
+    /// One protocol's pair of switches: ignore its broadcast and/or multicast traffic.
+    private func discoveryRow(_ title: String, broadcast: Binding<Bool>, multicast: Binding<Bool>) -> some View {
+        LabeledContent(title) {
+            HStack(spacing: 18) {
+                Toggle("Broadcast", isOn: broadcast)
+                Toggle("Multicast", isOn: multicast)
+            }
+            .toggleStyle(.checkbox)
+        }
     }
 }
