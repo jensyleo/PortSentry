@@ -6,6 +6,8 @@ All notable changes to **PortSentry**. Format based on
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-17
+
 ### Added
 - ICMP: inbound messages are reported with their own icons. Settings > Capture > "ICMP types to record" chooses which kinds: echo request (ping), echo reply, timestamp, information and address-mask requests, destination unreachable, time exceeded, redirect, router discovery, IPv6 neighbor discovery, and any other type. Requests aimed at this Mac are on by default and get a state — Accepted when this Mac answers (echo reply), No response otherwise; the other kinds are informational and recorded as they arrive. Needs the helper reinstalled.
 - Settings > Capture > "Ignore broadcast and multicast traffic": TCP, UDP and ICMP each get a Broadcast and a Multicast checkbox (all on by default). Broadcast is 255.255.255.255 or the subnet's address (e.g. 192.168.1.255); multicast is 224.0.0.0/4 and ff00::/8 — device-discovery chatter (mDNS, SSDP, NetBIOS). Rows already saved stay.

@@ -28,7 +28,7 @@ datagrams and **ICMP** requests.
 
 | Component | State |
 |---|---|
-| `PortSentryCore` — engine (model, packet parser, BPF capture, SQLite store, IPC) | ✅ Done, 67 unit tests green |
+| `PortSentryCore` — engine (model, packet parser, BPF capture, SQLite store, IPC) | ✅ Done, 89 unit tests green |
 | `portsentryd` — privileged capture daemon (root, via LaunchDaemon) | ✅ Done |
 | `pscapture` — headless diagnostic CLI | ✅ Done |
 | SwiftUI app (live table, status, filters, settings, CSV/JSON export, notifications) | ✅ Done |
