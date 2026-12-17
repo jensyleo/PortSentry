@@ -97,6 +97,10 @@ struct SettingsView: View {
                             }
                         }
                     }
+                    HStack {
+                        Button("Record all types") { model.config.icmpKinds = Set(ICMPKind.allCases) }
+                        Button("Defaults") { model.config.icmpKinds = ICMPKind.defaultEnabledSet }
+                    }
                 } header: {
                     Text("ICMP types to record")
                 } footer: {

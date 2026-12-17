@@ -22,7 +22,7 @@ struct EventTable: View {
     private static let columns: [(id: String, title: String)] = [
         ("time", "Time"), ("source", "Source"), ("dstIP", "Destination IP"),
         ("dstPort", "Dst port"), ("proto", "Proto"), ("interface", "Interface"),
-        ("flags", "Flags"), ("service", "Service"), ("host", "Host"),
+        ("flags", "Flags"), ("type", "ICMP type"), ("service", "Service"), ("host", "Host"),
         ("process", "Process"), ("state", "State")
     ]
 
@@ -88,6 +88,16 @@ struct EventTable: View {
                 }
                 .width(min: 70, ideal: 90)
                 .customizationID("flags")
+
+                TableColumn("ICMP type") { (event: IncomingEvent) in
+                    if event.proto == .icmp, let detail = event.detail {
+                        Text(detail).lineLimit(1)
+                    } else {
+                        Text("—").foregroundStyle(.secondary)
+                    }
+                }
+                .width(min: 130, ideal: 190)
+                .customizationID("type")
 
                 TableColumn("Service") { (event: IncomingEvent) in
                     Text(event.service ?? "—").foregroundStyle(.secondary)
