@@ -89,6 +89,21 @@ struct SettingsView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Section {
+                    ForEach(ICMPKind.allCases) { kind in
+                        Toggle(isOn: icmpBinding(kind)) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(kind.title)
+                                Text(kind.summary).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                } header: {
+                    Text("ICMP types to record")
+                } footer: {
+                    Text("Checked = recorded. Requests aimed at this Mac (ping, timestamp, information, address mask) are on by default and get a state: Accepted if this Mac answers, No response if not. The other kinds are informational — replies, errors, redirects, router and neighbor discovery — and are recorded as they arrive.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Section {
                     TextField(
                         "Ignored IPs",
                         text: Binding(
@@ -233,5 +248,14 @@ struct SettingsView: View {
             }
             .toggleStyle(.checkbox)
         }
+    }
+
+    private func icmpBinding(_ kind: ICMPKind) -> Binding<Bool> {
+        Binding(
+            get: { model.config.icmpKinds.contains(kind) },
+            set: { on in
+                if on { model.config.icmpKinds.insert(kind) } else { model.config.icmpKinds.remove(kind) }
+            }
+        )
     }
 }

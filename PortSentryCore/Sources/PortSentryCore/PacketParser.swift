@@ -274,19 +274,15 @@ public struct PacketParser: Sendable {
         case 1: // ICMPv4
             guard pkt.count >= transportOffset + 4 else { return nil }
             let type = pkt[transportOffset]
-            // Only requests aimed at this Mac (ping, timestamp, info, address mask);
-            // replies/errors to our own traffic are never reported.
-            guard Self.icmpv4RequestTypes.contains(type) else { return nil }
+            // Every message is reported; the app keeps the kinds the user enabled.
             return event(srcIP, 0, dstIP, 0, .icmp, now,
-                         detail: Self.icmpv4Detail(type: type))
+                         detail: ICMPKind.detail(type: type, v6: false))
 
         case 58: // ICMPv6
             guard pkt.count >= transportOffset + 4 else { return nil }
             let type = pkt[transportOffset]
-            // Echo request only: neighbor/router discovery is link plumbing, not a probe.
-            guard Self.icmpv6RequestTypes.contains(type) else { return nil }
             return event(srcIP, 0, dstIP, 0, .icmp, now,
-                         detail: Self.icmpv6Detail(type: type))
+                         detail: ICMPKind.detail(type: type, v6: true))
 
         default:
             return nil
@@ -356,41 +352,6 @@ public struct PacketParser: Sendable {
         let destinationIsService = dstPort < 1024 || ServiceNames.name(for: dstPort) != nil
         if sourceIsService && !destinationIsService { return false }
         return true
-    }
-
-    /// ICMPv4 requests worth reporting: echo request (ping), timestamp, information
-    /// and address-mask requests. Everything else is a reply, an error to our own
-    /// traffic, or router chatter.
-    static let icmpv4RequestTypes: Set<UInt8> = [8, 13, 15, 17]
-
-    /// ICMPv6 requests worth reporting: echo request only (neighbor and router
-    /// discovery, types 133-137, keep IPv6 networking working and are ignored).
-    static let icmpv6RequestTypes: Set<UInt8> = [128]
-
-    // Human-readable names for the most common ICMP types (informational).
-    private static func icmpv4Detail(type: UInt8) -> String {
-        switch type {
-        case 0:  return "ICMP echo reply"
-        case 3:  return "ICMP destination unreachable"
-        case 5:  return "ICMP redirect"
-        case 8:  return "ICMP echo request (ping)"
-        case 11: return "ICMP time exceeded"
-        case 13: return "ICMP timestamp request"
-        case 15: return "ICMP information request"
-        case 17: return "ICMP address mask request"
-        default: return "ICMP type \(type)"
-        }
-    }
-
-    private static func icmpv6Detail(type: UInt8) -> String {
-        switch type {
-        case 128: return "ICMPv6 echo request (ping)"
-        case 129: return "ICMPv6 echo reply"
-        case 1:   return "ICMPv6 destination unreachable"
-        case 133: return "ICMPv6 router solicitation"
-        case 135: return "ICMPv6 neighbor solicitation"
-        default:  return "ICMPv6 type \(type)"
-        }
     }
 
     // MARK: - Helpers

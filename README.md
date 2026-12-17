@@ -102,7 +102,7 @@ discovery chatter (mDNS, SSDP…) can be ignored — broadcast and multicast sep
 when this Mac sends an ICMP "port unreachable", and *No response* otherwise.
 More datagrams of the same stream within 30 s add no extra rows.
 
-**ICMP:** only requests aimed at this Mac are reported — echo request (ping), timestamp, information and address-mask requests, and IPv6 echo request. Replies and errors to this Mac's own traffic, and IPv6 neighbor/router discovery, are ignored. A ping is *Accepted* when this Mac sends the echo reply and *No response* otherwise (firewall drop or stealth mode); ICMP has no port, so it is never *Rejected*.
+**ICMP:** every message is seen and **Settings ▸ Capture ▸ ICMP types to record** picks which kinds are kept: echo request (ping), echo reply, timestamp, information and address-mask requests, destination unreachable, time exceeded, redirect, router discovery, IPv6 neighbor discovery and any other type. Requests aimed at this Mac are on by default; a ping is *Accepted* when this Mac sends the echo reply and *No response* otherwise (firewall drop or stealth mode; macOS never answers timestamp or address-mask requests). The other kinds are informational and are recorded as they arrive. ICMP has no port, so it is never *Rejected*.
 
 ## Why a privileged helper (the security model)
 

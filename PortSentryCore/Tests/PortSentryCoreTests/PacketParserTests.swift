@@ -167,13 +167,6 @@ struct PacketParserTests {
         #expect(full.parse(bytes: pkt, link: .ethernet) != nil)
     }
 
-    @Test("ICMP echo reply (response to our ping) is dropped")
-    func icmpEchoReplyDropped() {
-        let pkt = ethernet(etherType: [0x08, 0x00])
-            + ipv4(proto: 1, src: [8, 8, 8, 8], dst: [10, 0, 0, 1]) + [0, 0, 0, 0]  // type 0
-        #expect(full.parse(bytes: pkt, link: .ethernet) == nil)
-    }
-
     @Test("Inbound ICMP echo request (ping) produces an event")
     func icmpEchoParsed() {
         let pkt = ethernet(etherType: [0x08, 0x00])

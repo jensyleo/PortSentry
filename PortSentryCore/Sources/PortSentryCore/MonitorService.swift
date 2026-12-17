@@ -94,6 +94,8 @@ public actor MonitorService {
         guard !IPMatcher.matchesAny(config.ignoredIPs, event.srcIP) else { return }
         // Broadcast / multicast filter (optional, per protocol): discovery chatter.
         if config.discoveryFilter.ignores(event) { return }
+        // ICMP: only the message kinds the user enabled.
+        if event.proto == .icmp, !config.icmpKinds.contains(ICMPKind.of(detail: event.detail)) { return }
 
         // Unprivileged enrichment (process/PID/user are already set by the daemon):
         // service name, IP category (instant) and reverse DNS (async, bounded).

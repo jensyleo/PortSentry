@@ -41,6 +41,9 @@ public struct MonitorConfiguration: Sendable, Codable, Equatable {
     /// drop, per protocol. Everything on by default.
     public var discoveryFilter: DiscoveryFilter
 
+    /// ICMP message kinds to report. Requests aimed at this Mac by default.
+    public var icmpKinds: Set<ICMPKind>
+
     // MARK: Alerts
 
     public var notificationsEnabled: Bool
@@ -61,6 +64,7 @@ public struct MonitorConfiguration: Sendable, Codable, Equatable {
         ignoredIPs: Set<String> = [],
         whitelistedIPs: Set<String> = [],
         discoveryFilter: DiscoveryFilter = DiscoveryFilter(),
+        icmpKinds: Set<ICMPKind> = ICMPKind.defaultEnabledSet,
         notificationsEnabled: Bool = true,
         soundEnabled: Bool = false,
         minimumNotificationSeverity: Severity = .warning,
@@ -76,6 +80,7 @@ public struct MonitorConfiguration: Sendable, Codable, Equatable {
         self.ignoredIPs = ignoredIPs
         self.whitelistedIPs = whitelistedIPs
         self.discoveryFilter = discoveryFilter
+        self.icmpKinds = icmpKinds
         self.notificationsEnabled = notificationsEnabled
         self.soundEnabled = soundEnabled
         self.minimumNotificationSeverity = minimumNotificationSeverity
@@ -97,6 +102,7 @@ public struct MonitorConfiguration: Sendable, Codable, Equatable {
         ignoredIPs = try c.decodeIfPresent(Set<String>.self, forKey: .ignoredIPs) ?? d.ignoredIPs
         whitelistedIPs = try c.decodeIfPresent(Set<String>.self, forKey: .whitelistedIPs) ?? d.whitelistedIPs
         discoveryFilter = try c.decodeIfPresent(DiscoveryFilter.self, forKey: .discoveryFilter) ?? d.discoveryFilter
+        icmpKinds = try c.decodeIfPresent(Set<ICMPKind>.self, forKey: .icmpKinds) ?? d.icmpKinds
         notificationsEnabled = try c.decodeIfPresent(Bool.self, forKey: .notificationsEnabled) ?? d.notificationsEnabled
         soundEnabled = try c.decodeIfPresent(Bool.self, forKey: .soundEnabled) ?? d.soundEnabled
         minimumNotificationSeverity = try c.decodeIfPresent(Severity.self, forKey: .minimumNotificationSeverity) ?? d.minimumNotificationSeverity
