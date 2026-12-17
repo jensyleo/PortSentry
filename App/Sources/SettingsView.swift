@@ -76,6 +76,14 @@ struct SettingsView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Section {
+                    Toggle("Ignore broadcast and multicast traffic", isOn: $model.config.ignoreBroadcastMulticast)
+                } header: {
+                    Text("Discovery traffic")
+                } footer: {
+                    Text("Skips TCP, UDP and ICMP sent to a broadcast address (255.255.255.255 or your network's, e.g. 192.168.1.255) or to a multicast group (224.0.0.0/4, ff00::/8). That is device-discovery chatter — mDNS, SSDP, NetBIOS, media servers announcing themselves — not connections aimed at this Mac. Turn it off to record it. Rows already saved stay.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Section {
                     TextField(
                         "Ignored IPs",
                         text: Binding(

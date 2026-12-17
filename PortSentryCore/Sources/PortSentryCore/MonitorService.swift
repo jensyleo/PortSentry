@@ -92,6 +92,8 @@ public actor MonitorService {
     private func handle(_ event: IncomingEvent) async {
         // Ignored-IP filter, supporting exact IPs, wildcards (*) and ranges (-).
         guard !IPMatcher.matchesAny(config.ignoredIPs, event.srcIP) else { return }
+        // Broadcast / multicast filter (optional): discovery chatter, any protocol.
+        if config.ignoreBroadcastMulticast, TrafficScope.isBroadcastOrMulticast(event.dstIP) { return }
 
         // Unprivileged enrichment (process/PID/user are already set by the daemon):
         // service name, IP category (instant) and reverse DNS (async, bounded).

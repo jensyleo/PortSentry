@@ -96,7 +96,7 @@ response*).
 genuine inbound datagram is told apart from a reply to this Mac's own traffic
 (DNS, QUIC, NTP…): a datagram from the remote address and port a local port
 just talked to is a reply and is not reported. Multicast and broadcast
-discovery chatter (mDNS, SSDP…) is ignored. An inbound datagram is settled as
+discovery chatter (mDNS, SSDP…) can be ignored for every protocol with **Settings ▸ Capture ▸ Ignore broadcast and multicast traffic** (on by default). An inbound datagram is settled as
 *Accepted* when this Mac answers or something is bound to the port, *Rejected*
 when this Mac sends an ICMP "port unreachable", and *No response* otherwise.
 More datagrams of the same stream within 30 s add no extra rows.

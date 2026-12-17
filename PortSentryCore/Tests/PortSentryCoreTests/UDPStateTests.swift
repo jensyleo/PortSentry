@@ -36,19 +36,32 @@ struct UDPStateTests {
         #expect(e.proto == .udp && e.dstPort == 5000 && e.srcPort == 40000)
     }
 
-    @Test("Multicast and broadcast datagrams are not reported")
-    func discoveryIgnored() {
-        #expect(inboundUDP(dst: 5353, to: [224, 0, 0, 251]) == nil)
-        #expect(inboundUDP(dst: 1900, to: [239, 255, 255, 250]) == nil)
-        #expect(inboundUDP(dst: 137, to: [255, 255, 255, 255]) == nil)
+    @Test("The parser still reports multicast/broadcast datagrams: the app decides")
+    func parserLeavesFilteringToTheApp() {
+        #expect(inboundUDP(dst: 5353, to: [224, 0, 0, 251]) != nil)
+        #expect(inboundUDP(dst: 137, to: [255, 255, 255, 255]) != nil)
     }
 
-    @Test("Directed subnet broadcast (e.g. 192.168.1.255) is not reported")
-    func subnetBroadcastIgnored() {
-        let p = PacketParser(localIPs: ["192.168.1.20"], broadcastIPs: ["192.168.1.255"])
-        let pkt = eth() + ip(proto: 17, src: peer, dst: [192, 168, 1, 255]) + udp(40000, 32412)
-        #expect(p.parse(bytes: pkt, link: .ethernet) == nil)
-        #expect(NetworkInterface.broadcastAddresses().allSatisfy { $0.hasSuffix(".255") || $0.contains(".") })
+    @Test("Multicast, limited broadcast and the subnet broadcast count as discovery traffic")
+    func trafficScope() {
+        #expect(TrafficScope.isBroadcastOrMulticast("224.0.0.251"))
+        #expect(TrafficScope.isBroadcastOrMulticast("239.255.255.250"))
+        #expect(TrafficScope.isBroadcastOrMulticast("255.255.255.255"))
+        #expect(TrafficScope.isBroadcastOrMulticast("ff02::fb"))
+        #expect(TrafficScope.isBroadcastOrMulticast("192.168.1.255", subnetBroadcasts: ["192.168.1.255"]))
+        #expect(!TrafficScope.isBroadcastOrMulticast("192.168.1.20", subnetBroadcasts: ["192.168.1.255"]))
+        #expect(!TrafficScope.isBroadcastOrMulticast("2001:db8::1"))
+        #expect(!TrafficScope.isBroadcastOrMulticast("10.4.200.149", subnetBroadcasts: []))
+    }
+
+    @Test("The setting defaults to on and old saved settings load with it on")
+    func settingDefault() throws {
+        #expect(MonitorConfiguration().ignoreBroadcastMulticast)
+        let old = try JSONDecoder().decode(MonitorConfiguration.self, from: Data("{}".utf8))
+        #expect(old.ignoreBroadcastMulticast)
+        var off = MonitorConfiguration(); off.ignoreBroadcastMulticast = false
+        let round = try JSONDecoder().decode(MonitorConfiguration.self, from: JSONEncoder().encode(off))
+        #expect(!round.ignoreBroadcastMulticast)
     }
 
     @Test("A datagram we send is read as UDPSent")

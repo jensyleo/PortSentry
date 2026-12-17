@@ -68,13 +68,9 @@ public struct PacketParser: Sendable {
     /// TCP + UDP + ICMPv4 + ICMPv6 (for tests / future phases).
     public static let allProtocols: Set<UInt8> = [6, 17, 1, 58]
 
-    /// Directed-broadcast addresses of the local subnets (e.g. `10.4.200.255`).
-    public let broadcastIPs: Set<String>
-
-    public init(localIPs: Set<String> = [], broadcastIPs: Set<String> = [], reportedProtocols: Set<UInt8> = [6, 17],
+    public init(localIPs: Set<String> = [], reportedProtocols: Set<UInt8> = [6, 17],
                 reportAllTCP: Bool = false) {
         self.localIPs = localIPs
-        self.broadcastIPs = broadcastIPs
         self.reportedProtocols = reportedProtocols
         self.reportAllTCP = reportAllTCP
     }
@@ -260,9 +256,6 @@ public struct PacketParser: Sendable {
             guard pkt.count >= transportOffset + 8 else { return nil }
             let srcPort = Int(be16(pkt, transportOffset))
             let dstPort = Int(be16(pkt, transportOffset + 2))
-            // Discovery chatter (mDNS, SSDP, NetBIOS…) goes to multicast/broadcast: not a
-            // connection aimed at this Mac.
-            guard !Self.isMulticastOrBroadcast(dstIP), !broadcastIPs.contains(dstIP) else { return nil }
             guard Self.isInboundUDPRequest(srcPort: srcPort, dstPort: dstPort) else { return nil }
             return event(srcIP, srcPort, dstIP, dstPort, .udp, now)
 
@@ -329,14 +322,6 @@ public struct PacketParser: Sendable {
         if control & (fin | psh | urg) == (fin | psh | urg) { return "XMAS scan (FIN+PSH+URG)" }
         if flags & fin != 0, flags & ack == 0 { return "FIN scan (FIN without ACK)" }
         return nil
-    }
-
-    /// Multicast (224.0.0.0/4, ff00::/8) or limited-broadcast destination.
-    static func isMulticastOrBroadcast(_ ip: String) -> Bool {
-        if ip == "255.255.255.255" { return true }
-        if ip.hasPrefix("ff") || ip.hasPrefix("FF") { return ip.contains(":") }
-        if let first = ip.split(separator: ".").first, let n = Int(first), (224...239).contains(n) { return true }
-        return false
     }
 
     /// macOS dynamic/ephemeral port range starts here.
