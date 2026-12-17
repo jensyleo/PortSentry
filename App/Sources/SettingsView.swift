@@ -92,7 +92,7 @@ struct SettingsView: View {
                     ForEach(ICMPKind.allCases) { kind in
                         Toggle(isOn: icmpBinding(kind)) {
                             VStack(alignment: .leading, spacing: 1) {
-                                Text(kind.title)
+                                Text("\(kind.title)  ·  \(kind.typeNumbers)")
                                 Text(kind.summary).font(.caption).foregroundStyle(.secondary)
                             }
                         }

@@ -91,7 +91,8 @@ struct EventTable: View {
 
                 TableColumn("ICMP type") { (event: IncomingEvent) in
                     if event.proto == .icmp, let detail = event.detail {
-                        Text(detail).lineLimit(1)
+                        // "8 · ICMP echo request (ping)": number first, then the name.
+                        Text(ICMPKind.typeNumber(of: detail).map { "\($0) · \(detail)" } ?? detail).lineLimit(1)
                     } else {
                         Text("—").foregroundStyle(.secondary)
                     }

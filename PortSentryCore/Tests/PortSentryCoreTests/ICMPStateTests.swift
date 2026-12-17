@@ -56,6 +56,15 @@ struct ICMPStateTests {
         #expect(v6(128)?.detail?.contains("ICMPv6") == true)
     }
 
+    @Test("The type number can be read back from the detail text")
+    func typeNumbers() {
+        #expect(ICMPKind.typeNumber(of: ICMPKind.detail(type: 8, v6: false)) == 8)
+        #expect(ICMPKind.typeNumber(of: ICMPKind.detail(type: 128, v6: true)) == 128)
+        #expect(ICMPKind.typeNumber(of: ICMPKind.detail(type: 4, v6: false)) == 4)   // "ICMP type 4"
+        #expect(ICMPKind.typeNumber(of: nil) == nil)
+        #expect(ICMPKind.typeNumber(of: "No response") == nil)
+    }
+
     @Test("Only requests wait for an answer; defaults enable exactly those")
     func defaults() {
         let waiting = Set(ICMPKind.allCases.filter(\.expectsReply))

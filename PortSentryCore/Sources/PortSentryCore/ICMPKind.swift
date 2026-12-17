@@ -41,6 +41,23 @@ public enum ICMPKind: String, CaseIterable, Sendable, Codable, Identifiable {
         }
     }
 
+    /// The ICMP type numbers the kind covers, for the settings list.
+    public var typeNumbers: String {
+        switch self {
+        case .echoRequest:            return "type 8 · IPv6 128"
+        case .echoReply:              return "type 0 · IPv6 129"
+        case .timestampRequest:       return "type 13"
+        case .informationRequest:     return "type 15"
+        case .addressMaskRequest:     return "type 17"
+        case .destinationUnreachable: return "type 3 · IPv6 1"
+        case .timeExceeded:           return "type 11 · IPv6 3"
+        case .redirect:               return "type 5 · IPv6 137"
+        case .routerDiscovery:        return "types 9, 10 · IPv6 133, 134"
+        case .neighborDiscovery:      return "IPv6 135, 136"
+        case .other:                  return "every other type"
+        }
+    }
+
     /// Requests aimed at this Mac are on by default; replies, errors and chatter are not.
     public var defaultEnabled: Bool { expectsReply }
 
@@ -127,6 +144,19 @@ public enum ICMPKind: String, CaseIterable, Sendable, Codable, Identifiable {
         }
         return map
     }()
+
+    private static let typeByDetail: [String: Int] = {
+        var map: [String: Int] = [:]
+        for v6 in [false, true] {
+            for type in 0...255 { map[detail(type: UInt8(type), v6: v6)] = type }
+        }
+        return map
+    }()
+
+    /// The ICMP type number of an event, from its stored detail (`nil` if it is not ICMP text).
+    public static func typeNumber(of detail: String?) -> Int? {
+        detail.flatMap { typeByDetail[$0] }
+    }
 
     /// The kind of an ICMP event, from its stored detail. Unknown text is `.other`.
     public static func of(detail: String?) -> ICMPKind {
