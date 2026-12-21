@@ -308,3 +308,4 @@ S. Table colors
  S12. Select 3 rows (Shift-click), right-click, Copy Row: paste gives 3 tab-separated lines.
  S13. Right-click a row, "Ignore <ip>": new events from that IP stop appearing.
  S14. Double-click the divider to the right of Source: the column grows to fit the longest address; double-click again after clearing: it shrinks.
+ S15. Send ICMP type 3 or 11 (nping --icmp --icmp-type 3): the notification and the sidebar show the gray icon with an "i"; a ping with stealth mode on still shows the red one.

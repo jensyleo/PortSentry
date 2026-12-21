@@ -87,7 +87,8 @@ struct EventInspector: View {
     private func header(_ e: IncomingEvent, tint: Color) -> some View {
         HStack(spacing: 10) {
             if let accepted = AppModel.noticeAccepted(e),
-               let art = NotificationKind.artwork(accepted: accepted, proto: e.proto) {
+               let art = NotificationKind.artwork(accepted: accepted, proto: e.proto,
+                                           informational: AppModel.noticeInformational(e)) {
                 Image(nsImage: art).resizable().aspectRatio(contentMode: .fit).frame(width: 44, height: 44)
             } else {
                 Image(systemName: "shield.lefthalf.filled").font(.largeTitle).foregroundStyle(tint)

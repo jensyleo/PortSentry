@@ -7,6 +7,7 @@ All notable changes to **PortSentry**. Format based on
 ## [Unreleased]
 
 ### Added
+- Informational ICMP (destination unreachable, time exceeded, redirect, router and neighbor discovery) gets a neutral gray icon with an "i" badge in notifications and in the details sidebar, instead of the red "rejected" one.
 - Double-click the divider at the right edge of a column header to size that column to its widest content. Columns can now also be narrowed freely.
 
 ## [1.3.0] - 2026-12-21

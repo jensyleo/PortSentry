@@ -42,7 +42,9 @@ enum NotificationKind: String, CaseIterable, Identifiable {
 
     /// The notice artwork for a protocol: accepted (answered / something listening) or
     /// rejected (closed port, no answer). TCP, UDP and ICMP have their own pictures.
-    static func artwork(accepted: Bool, proto: NetworkProtocol = .tcp) -> NSImage? {
+    static func artwork(accepted: Bool, proto: NetworkProtocol = .tcp, informational: Bool = false) -> NSImage? {
+        // Informational ICMP (errors, chatter) asked nothing of this Mac: neutral gray, not red.
+        if informational, proto == .icmp { return NSImage(named: "NoticeICMPInfo") }
         let name: String
         switch proto {
         case .tcp: name = "NoticeTCP"
@@ -52,8 +54,8 @@ enum NotificationKind: String, CaseIterable, Identifiable {
         return NSImage(named: name + (accepted ? "Accepted" : "Rejected"))
     }
 
-    static func artworkData(accepted: Bool, proto: NetworkProtocol = .tcp) -> Data? {
-        guard let tiff = artwork(accepted: accepted, proto: proto)?.tiffRepresentation else { return nil }
+    static func artworkData(accepted: Bool, proto: NetworkProtocol = .tcp, informational: Bool = false) -> Data? {
+        guard let tiff = artwork(accepted: accepted, proto: proto, informational: informational)?.tiffRepresentation else { return nil }
         return NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:])
     }
 }

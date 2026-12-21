@@ -53,18 +53,19 @@ final class AlertCenter {
     /// Presents one alert. Returns nothing: suppression (duplicates, quiet
     /// hours) is the pipeline's decision.
     func show(title: String, body: String, subject: String, kind: NotificationKind, accepted: Bool? = nil,
-              proto: NetworkProtocol = .tcp) {
+              proto: NetworkProtocol = .tcp, informational: Bool = false) {
         Task { await dispatcher.fire(Self.notice(title: title, body: body, subject: subject, kind: kind,
-                                                 accepted: accepted, proto: proto)) }
+                                                 accepted: accepted, proto: proto, informational: informational)) }
     }
 
     /// `accepted`: whether something was listening on the targeted port. It picks the
     /// TCP artwork that already paints that state (check / cross), so no extra badge.
     static func notice(title: String, body: String, subject: String, kind: NotificationKind,
-                       accepted: Bool? = nil, proto: NetworkProtocol = .tcp) -> NotificationEvent {
+                       accepted: Bool? = nil, proto: NetworkProtocol = .tcp,
+                       informational: Bool = false) -> NotificationEvent {
         var icon: NotificationIcon = .symbol(kind.defaultSymbol)
         var badge = kind.badge
-        if let accepted, let data = NotificationKind.artworkData(accepted: accepted, proto: proto) {
+        if let accepted, let data = NotificationKind.artworkData(accepted: accepted, proto: proto, informational: informational) {
             icon = .imageData(data); badge = nil
         }
         return NotificationEvent(

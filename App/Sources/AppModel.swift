@@ -370,13 +370,20 @@ final class AppModel {
         }
     }
 
+    /// ICMP that only informs (errors, redirects, discovery chatter): nothing was asked of
+    /// this Mac, so it gets the neutral icon rather than the red "no answer" one.
+    static func noticeInformational(_ event: IncomingEvent) -> Bool {
+        event.proto == .icmp && event.action == .attempt && !ICMPKind.of(detail: event.detail).expectsReply
+    }
+
     private func present(_ event: IncomingEvent, notes: [String] = []) {
         switch alertStyle {
         case .banner:
             let title = "\(title(for: event)) · \(subtitle(for: event))"
             let subject = "\(event.srcIP)|\(event.dstPort)|\(event.proto.rawValue)"
             alerts.show(title: title, body: (bodyLines(for: event) + notes).joined(separator: "\n"), subject: subject, kind: NotificationKind.of(event),
-                        accepted: Self.noticeAccepted(event), proto: event.proto)
+                        accepted: Self.noticeAccepted(event), proto: event.proto,
+                        informational: Self.noticeInformational(event))
         case .system:
             presentSystem(event, notes: notes)
         }
