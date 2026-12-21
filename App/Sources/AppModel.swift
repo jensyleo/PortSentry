@@ -335,8 +335,22 @@ final class AppModel {
         didSet { UserDefaults.standard.set(enabledKinds, forKey: "PortSentry.enabledKinds") }
     }
 
-    func isEnabled(_ kind: NotificationKind) -> Bool { enabledKinds[kind.rawValue] ?? true }
-    func setEnabled(_ kind: NotificationKind, _ on: Bool) { enabledKinds[kind.rawValue] = on }
+    /// Per-notification and per-module switches (Settings ▸ Notifications), keyed by
+    /// `NoticeEvent` raw value or `module.<name>`.
+    var enabledNotices: [String: Bool] = {
+        UserDefaults.standard.dictionary(forKey: "PortSentry.enabledNotices") as? [String: Bool] ?? [:]
+    }() {
+        didSet { UserDefaults.standard.set(enabledNotices, forKey: "PortSentry.enabledNotices") }
+    }
+
+    func isEnabled(_ event: NoticeEvent) -> Bool {
+        if let saved = enabledNotices[event.rawValue] { return saved }
+        // Before per-notification switches there were two: scan probes and everything else.
+        return enabledKinds[event.kind.rawValue] ?? true
+    }
+    func setEnabled(_ event: NoticeEvent, _ on: Bool) { enabledNotices[event.rawValue] = on }
+    func isEnabled(_ module: NoticeModule) -> Bool { enabledNotices["module.\(module.rawValue)"] ?? true }
+    func setEnabled(_ module: NoticeModule, _ on: Bool) { enabledNotices["module.\(module.rawValue)"] = on }
 
     /// Shows a real notice for a made-up event, exactly as a live one would look.
     /// Not stored, not counted by the rules, shown even if its kind is switched off.
@@ -345,7 +359,8 @@ final class AppModel {
     }
 
     private func maybeNotify(_ event: IncomingEvent) {
-        guard config.notificationsEnabled, isEnabled(NotificationKind.of(event)) else { return }
+        let notice = NoticeEvent.of(event)
+        guard config.notificationsEnabled, isEnabled(notice.module), isEnabled(notice) else { return }
         let decision = gate.evaluate(event, rules: config.notificationRules)
         guard decision.shouldNotify else { return }
 
@@ -400,9 +415,7 @@ final class AppModel {
         case .banner:
             let title = "\(title(for: event)) · \(subtitle(for: event))"
             let subject = "\(event.srcIP)|\(event.dstPort)|\(event.proto.rawValue)"
-            alerts.show(title: title, body: (bodyLines(for: event) + notes).joined(separator: "\n"), subject: subject, kind: NotificationKind.of(event),
-                        accepted: Self.noticeAccepted(event), proto: event.proto,
-                        informational: Self.noticeInformational(event),
+            alerts.show(title: title, body: (bodyLines(for: event) + notes).joined(separator: "\n"), subject: subject, event: NoticeEvent.of(event),
                         emphasis: Self.noticeEmphasis(event),
                         onInteraction: { [weak self] interaction in
                             guard interaction == .clicked else { return }

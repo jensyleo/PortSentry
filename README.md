@@ -60,7 +60,7 @@ For every inbound attempt, PortSentry enriches the raw packet with:
 
 **Alerts that get noticed.** Banners carry their severity: warnings (scan probes, floods) get an orange outline and a sound, critical ones a red outline, another sound and stay until closed — all adjustable under Settings ▸ Appearance ▸ Banner styles. Clicking a banner brings the window forward with that event selected, and Settings ▸ History keeps the banners that were shown.
 
-**Settings ▸ Notifications** lets you choose which of these fields appear in
+**Settings ▸ Notifications** is a list of modules (TCP, UDP, ICMP) beside the selected one's settings, in two tabs — which notifications arrive, with a simulator and the fields each carries, and an icon for every notification — and Settings ▸ Preview shows each of them as a real banner. It lets you choose which of these fields appear in
 notifications and reorder them, switch each notice (connection, scan probe)
 on or off and give it its own icon; **Settings ▸ Preview** shows sample
 banners. **Settings ▸ Alerts** sets notification **rules** (repeat

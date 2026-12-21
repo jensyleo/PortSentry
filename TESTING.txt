@@ -313,3 +313,7 @@ S. Table colors
  S17. A scan probe (nmap -sN from the other Mac) produces an orange-outlined banner with a sound.
  S18. Click a banner: the window comes forward with that row selected and the sidebar open.
  S19. Settings > History lists the banners shown; the slider prunes by age; switching it off empties it; Clear History asks first.
+ S20. Settings > Notifications: TCP/UDP/ICMP list with a switch each; the Notifications tab lists the module's notifications as checkboxes, Simulate shows a banner, fields can be toggled and reordered.
+ S21. Icons tab: pick a symbol, choose a picture, Reset, Restore Default Icons; the banner from Simulate/Preview uses the chosen icon.
+ S22. Switch UDP off: UDP traffic is still recorded in the table but no banner appears; switch it back on.
+ S23. Uncheck "Scan Probe": an nmap -sN scan raises no banner; the rows are still recorded.

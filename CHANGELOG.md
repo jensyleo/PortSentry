@@ -6,6 +6,9 @@ All notable changes to **PortSentry**. Format based on
 
 ## [Unreleased]
 
+### Changed
+- Settings ▸ Notifications is rebuilt as a list of modules (TCP, UDP, ICMP) beside the selected module's settings, with Notifications and Icons tabs: a switch per module, a checkbox per notification (accepted, rejected, no response, scan probe, ping answered / unanswered, ICMP message), a simulator, the fields shown, and an icon (symbol, own picture or default) for each notification. Settings ▸ Preview is organised the same way, and the banner appearance (sound, corner, time on screen per module) can now be set per protocol. Earlier per-notice icon choices are reset; the old scan-probe and connection switches carry over.
+
 ### Added
 - Banners now carry their severity, so Settings ▸ Appearance ▸ Banner styles applies to them. First run defaults: warnings get an orange outline and the Sosumi sound; critical alerts a red outline, the Basso sound and stay until closed. Existing appearance choices are left alone.
 - Clicking a banner brings the window forward with that event selected and the details sidebar open.

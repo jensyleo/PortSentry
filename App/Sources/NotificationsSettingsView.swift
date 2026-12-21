@@ -1,150 +1,194 @@
-import SwiftUI
+import AppKit
 import SignalCore
+import SwiftUI
 import PortSentryCore
 
-/// Settings ▸ Notifications: what is announced, with which icon, and which
-/// details each notice shows. Rules (how often) live in the Alerts tab and the
-/// look of the banners in Appearance.
+/// Settings ▸ Notifications: a list of modules (TCP, UDP, ICMP) beside the selected one's
+/// settings, in two tabs — which notifications arrive and which details they carry, and
+/// their icons. How often they arrive lives in Alerts, and how banners look in Appearance.
 struct NotificationsSettingsView: View {
     @Environment(AppModel.self) private var model
+    /// Owned by the settings window so another tab can send somebody here.
+    @Binding var selection: String?
+    @Binding var pane: String
     var onShowPreview: () -> Void = {}
 
     var body: some View {
+        HStack(spacing: 0) {
+            List(NoticeModule.allCases, selection: $selection) { module in
+                ModuleRow(module: module).tag(module.id)
+            }
+            .listStyle(.sidebar)
+            .frame(width: 200)
+
+            Divider()
+
+            Group {
+                if let module = NoticeModule.allCases.first(where: { $0.id == selection }) {
+                    ModuleDetail(module: module, pane: $pane, onShowPreview: onShowPreview)
+                } else {
+                    ContentUnavailableView("Choose a Module", systemImage: "sidebar.left",
+                                           description: Text("Pick one on the left to choose which of its notifications arrive."))
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .task { if selection == nil { selection = NoticeModule.allCases.first?.id } }
+    }
+}
+
+/// One module in the list: its picture, its name, and whether it notifies at all.
+private struct ModuleRow: View {
+    @Environment(AppModel.self) private var model
+    let module: NoticeModule
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: module.symbol).frame(width: 18)
+            Text(module.rawValue)
+            Spacer()
+            Toggle("", isOn: Binding(get: { model.isEnabled(module) }, set: { model.setEnabled(module, $0) }))
+                .labelsHidden()
+                .help("Switching this off silences every \(module.rawValue) banner; the table still records them.")
+        }
+        .opacity(model.isEnabled(module) ? 1 : 0.55)
+    }
+}
+
+private enum Pane {
+    static let notifications = "Notifications"
+    static let icons = "Icons"
+    static let all = [notifications, icons]
+}
+
+/// Everything for one module: which notifications arrive, how much each says, and what
+/// each one looks like.
+private struct ModuleDetail: View {
+    @Environment(AppModel.self) private var model
+    let module: NoticeModule
+    @Binding var pane: String
+    var onShowPreview: () -> Void
+
+    private var current: String { Pane.all.contains(pane) ? pane : Pane.notifications }
+
+    var body: some View {
+        Group {
+            if current == Pane.icons { iconsPane } else { notificationsPane }
+        }
+        // An inset rather than a stacked control: from macOS 26 a scrolling form draws a
+        // blurred edge across its top, and a stacked picker ends up underneath it.
+        .safeAreaInset(edge: .top, spacing: 0) {
+            Picker("", selection: Binding(get: { current }, set: { pane = $0 })) {
+                ForEach(Pane.all, id: \.self) { Text($0).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .padding(.horizontal)
+            .padding(.vertical, 8)
+        }
+        .navigationTitle(module.rawValue)
+    }
+
+    // MARK: Notifications
+
+    private var notificationsPane: some View {
         @Bindable var model = model
-        Form {
+        return Form {
             Section {
-                ForEach(NotificationKind.allCases) { kind in
-                    HStack(spacing: 12) {
-                        SymbolIconPicker(
-                            kind: kind,
-                            store: model.alerts.iconOverrides
-                        )
+                Text(module.summary).font(.callout).foregroundStyle(.secondary)
+            }
+
+            Section("Notifications") {
+                ForEach(module.events) { event in
+                    Toggle(isOn: Binding(get: { model.isEnabled(event) }, set: { model.setEnabled(event, $0) })) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(kind.title)
-                            Text(kind.summary).font(.caption).foregroundStyle(.secondary)
+                            Text(event.title)
+                            Text(event.summary).font(.caption).foregroundStyle(.secondary)
                         }
-                        Spacer()
-                        Toggle("", isOn: Binding(
-                            get: { model.isEnabled(kind) },
-                            set: { model.setEnabled(kind, $0) }
-                        ))
-                        .labelsHidden()
                     }
+                    .toggleStyle(.checkbox)
+                    .disabled(!model.isEnabled(module))
+                }
+            }
+
+            Section {
+                Picker("Notification", selection: $simulated) {
+                    ForEach(module.events) { Text($0.title).tag($0) }
+                }
+                HStack {
+                    Button("Simulate") { model.previewNotification(simulated.sample) }
+                    Spacer()
+                    Button("More in Preview", action: onShowPreview)
                 }
             } header: {
-                Text("Notices")
+                Text("Simulate a Notification")
             } footer: {
-                Text("A switched-off notice is still recorded in the table; only the banner is skipped. Click an icon to choose another one.")
+                Text("Shows a real banner for a made-up event. Nothing is recorded and the repeat and burst rules are ignored.")
                     .font(.caption).foregroundStyle(.secondary)
             }
 
-            Section {
-                Button("Restore Default Icons") {
-                    for kind in NotificationKind.allCases {
-                        model.alerts.iconOverrides.setOverride(nil, for: kind.rawValue, in: AlertCenter.category)
-                    }
-                }
-                .disabled(NotificationKind.allCases.allSatisfy {
-                    model.alerts.iconOverrides.override(for: $0.rawValue, in: AlertCenter.category) == nil
-                })
-                Button("See them in Preview", action: onShowPreview)
-            }
-
-            Section("Details shown (drag to reorder)") {
+            Section("Notification fields (drag to reorder)") {
                 ForEach($model.notificationFields) { $setting in
-                    Toggle(setting.field.label, isOn: $setting.enabled)
+                    Toggle(setting.field.label, isOn: $setting.enabled).toggleStyle(.checkbox)
                 }
                 .onMove { indices, newOffset in
                     model.notificationFields.move(fromOffsets: indices, toOffset: newOffset)
                 }
             }
+            .disabled(!model.isEnabled(module))
+
             Section {
-                Button("Reset details to defaults") { model.resetNotificationFields() }
-                Text("The title always shows the protocol and service/port; the subtitle shows the source host or IP. Host is hidden when it equals the source IP, and empty fields are omitted.")
+                Button("Reset fields to defaults") { model.resetNotificationFields() }
+                Text("The fields are shared by TCP, UDP and ICMP. The title always shows the protocol and service/port; the subtitle shows the source host or IP. Host is hidden when it equals the source IP, and empty fields are omitted.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
     }
-}
 
-/// The icon of one notice kind, as the button that changes it: a menu of
-/// suggestions, a free SF Symbol name, and a way back to the default.
-struct SymbolIconPicker: View {
-    let kind: NotificationKind
-    @Bindable var store: IconOverrideStore
-    @State private var asking = false
-    @State private var typed = ""
+    @State private var simulated: NoticeEvent = .tcpAccepted
 
-    private static let suggestions = [
-        "shield.lefthalf.filled", "exclamationmark.shield", "bell.fill", "bolt.fill",
-        "exclamationmark.triangle.fill", "network", "antenna.radiowaves.left.and.right",
-        "eye.fill", "lock.fill", "flag.fill", "star.fill", "xmark.octagon.fill",
-    ]
+    // MARK: Icons
 
-    private var current: IconOverride? { store.override(for: kind.rawValue, in: AlertCenter.category) }
-
-    private var symbol: String {
-        if case .symbol(let name)? = current, NSImage(systemSymbolName: name, accessibilityDescription: nil) != nil {
-            return name
-        }
-        return kind.defaultSymbol
-    }
-
-    var body: some View {
-        Menu {
-            Button {
-                store.setOverride(nil, for: kind.rawValue, in: AlertCenter.category)
-            } label: {
-                Label("Use the Default", systemImage: current == nil ? "checkmark" : "arrow.uturn.backward")
-            }
-            Divider()
-            ForEach(Self.suggestions, id: \.self) { name in
-                Button {
-                    store.setOverride(.symbol(name), for: kind.rawValue, in: AlertCenter.category)
-                } label: {
-                    Label(name, systemImage: name)
+    private var iconsPane: some View {
+        let store = model.alerts.iconOverrides
+        return Form {
+            Section("Module icon") {
+                HStack(spacing: 8) {
+                    Image(systemName: module.symbol).frame(width: 32)
+                    Text("Shown beside this module's name in the list")
+                        .foregroundStyle(.secondary)
+                    Spacer()
                 }
             }
-            Divider()
-            Button("Symbol by Name…") { typed = ""; asking = true }
-        } label: {
-            Group {
-                if current == nil, let art = NotificationKind.artwork(accepted: kind == .connection) {
-                    Image(nsImage: art).resizable().aspectRatio(contentMode: .fit)
-                } else {
-                    Image(systemName: symbol)
-                        .resizable().aspectRatio(contentMode: .fit)
-                        .foregroundStyle(kind == .scanProbe ? .orange : .accentColor)
-                        .padding(3)
+
+            Section(module.rawValue) {
+                ForEach(module.events) { event in
+                    HStack(spacing: 8) {
+                        // Leading: the icon is how someone recognises the row they came to change.
+                        EventIconPicker(event: event.rawValue, category: module.category,
+                                        defaultImage: event.artwork, defaultSymbol: event.kind.defaultSymbol,
+                                        store: store)
+                        Text(event.title)
+                        Spacer()
+                        EventIconButtons(event: event.rawValue, category: module.category, store: store)
+                        Toggle("", isOn: Binding(get: { model.isEnabled(event) }, set: { model.setEnabled(event, $0) }))
+                            .labelsHidden()
+                            .toggleStyle(.checkbox)
+                            .disabled(!model.isEnabled(module))
+                    }
+                    .padding(.vertical, 2)
                 }
             }
-            .frame(width: 32, height: 32)
-        }
-        .menuStyle(.borderlessButton)
-        .frame(width: 46, height: 32)
-        .help("Click to choose this notice's icon")
-        .popover(isPresented: $asking, arrowEdge: .bottom) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("SF Symbol name").font(.headline)
-                TextField("e.g. shield.checkered", text: $typed)
-                    .frame(width: 220)
-                    .onSubmit(apply)
+
+            Section {
                 HStack {
                     Spacer()
-                    Button("Cancel") { asking = false }
-                    Button("Choose", action: apply)
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(NSImage(systemSymbolName: typed, accessibilityDescription: nil) == nil)
+                    Button("Restore Default Icons") { store.resetAll() }
+                        .disabled(store.overrides.isEmpty)
                 }
             }
-            .padding()
         }
-    }
-
-    private func apply() {
-        guard NSImage(systemSymbolName: typed, accessibilityDescription: nil) != nil else { return }
-        store.setOverride(.symbol(typed), for: kind.rawValue, in: AlertCenter.category)
-        asking = false
+        .formStyle(.grouped)
     }
 }

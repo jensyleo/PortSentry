@@ -6,6 +6,8 @@ import PortSentryCore
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @State private var tab = "general"
+    @State private var noticeModule: String?
+    @State private var noticePane = "Notifications"
 
     var body: some View {
         @Bindable var model = model
@@ -186,18 +188,20 @@ struct SettingsView: View {
             BannerAppearanceView(
                 store: model.alerts.appearance,
                 themes: model.alerts.themes,
-                moduleNames: [AlertCenter.category.rawValue],
+                moduleNames: NoticeModule.allCases.map(\.rawValue),
                 samples: AlertCenter.appearanceSamples,
                 showTest: { model.sendTestNotification() }
             )
             .tabItem { Label("Appearance", systemImage: "paintbrush") }
             .tag("appearance")
 
-            NotificationsSettingsView(onShowPreview: { tab = "preview" })
+            NotificationsSettingsView(selection: $noticeModule, pane: $noticePane, onShowPreview: { tab = "preview" })
                 .tabItem { Label("Notifications", systemImage: "bell.badge") }
                 .tag("notifications")
 
-            NotificationPreviewView(editIcons: { tab = "notifications" })
+            NotificationPreviewView(editIcons: { module in
+                noticeModule = module.id; noticePane = "Icons"; tab = "notifications"
+            })
                 .tabItem { Label("Preview", systemImage: "eye") }
                 .tag("preview")
 
@@ -207,7 +211,7 @@ struct SettingsView: View {
         }
         DoneFooter()
         }
-        .frame(width: 600, height: 650)
+        .frame(width: 680, height: 740)
     }
 
     private var helperStatusText: String {

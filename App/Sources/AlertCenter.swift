@@ -74,38 +74,34 @@ final class AlertCenter {
 
     /// Presents one alert. Returns nothing: suppression (duplicates, quiet
     /// hours) is the pipeline's decision.
-    func show(title: String, body: String, subject: String, kind: NotificationKind, accepted: Bool? = nil,
-              proto: NetworkProtocol = .tcp, informational: Bool = false,
+    func show(title: String, body: String, subject: String, event: NoticeEvent,
               emphasis: IconBadge? = nil, onInteraction: NotificationInteractionHandler? = nil) {
-        Task { await dispatcher.fire(Self.notice(title: title, body: body, subject: subject, kind: kind,
-                                                 accepted: accepted, proto: proto, informational: informational,
+        Task { await dispatcher.fire(Self.notice(title: title, body: body, subject: subject, event: event,
                                                  emphasis: emphasis, onInteraction: onInteraction)) }
     }
 
-    /// `accepted`: whether something was listening on the targeted port. It picks the
-    /// TCP artwork that already paints that state (check / cross), so no extra badge.
-    static func notice(title: String, body: String, subject: String, kind: NotificationKind,
-                       accepted: Bool? = nil, proto: NetworkProtocol = .tcp,
-                       informational: Bool = false, emphasis: IconBadge? = nil,
+    /// One banner. The event decides the artwork (which already paints the state, so no mark
+    /// is drawn on it), the name and the category — per protocol, so icon choices and the
+    /// per-module sound, corner and time on screen in Settings ▸ Appearance apply to it.
+    static func notice(title: String, body: String, subject: String, event: NoticeEvent,
+                       emphasis: IconBadge? = nil,
                        onInteraction: NotificationInteractionHandler? = nil) -> NotificationEvent {
-        var icon: NotificationIcon = .symbol(kind.defaultSymbol)
-        var badge = kind.badge
-        if let accepted, let data = NotificationKind.artworkData(accepted: accepted, proto: proto, informational: informational) {
+        var icon: NotificationIcon = .symbol(event.kind.defaultSymbol)
+        if let data = NotificationKind.artworkData(accepted: event.accepted, proto: event.module.proto,
+                                                   informational: event.informational) {
             icon = .imageData(data)
         }
-        // The artwork already paints the state, so no mark is drawn on it (showsIconBadge is
-        // off); the badge still tells the banner how serious the news is, which drives the
-        // per-severity outline, sound and "stay until closed" set in Settings ▸ Appearance.
-        badge = emphasis ?? badge
+        // The badge only tells the banner how serious the news is, which drives the
+        // per-severity outline, sound and "stay until closed" (showsIconBadge is off).
         return NotificationEvent(
-            name: kind.rawValue,
+            name: event.rawValue,
             subject: subject,
-            category: category,
+            category: event.module.category,
             title: title,
             body: body,
             icon: icon,
-            iconBadge: badge,
-            priority: kind == .scanProbe || emphasis == .critical ? .high : .normal,
+            iconBadge: emphasis ?? event.kind.badge,
+            priority: event == .tcpScanProbe || emphasis == .critical ? .high : .normal,
             onInteraction: onInteraction
         )
     }
@@ -114,19 +110,19 @@ final class AlertCenter {
     static let appearanceSamples: [NotificationEvent] = [
         notice(title: "Inbound TCP · SSH (22)",
                body: "Source IP: 203.0.113.45\nDestination port: 22\nService: SSH\nTCP flags: SYN",
-               subject: "sample", kind: .connection, accepted: true),
+               subject: "sample", event: .tcpAccepted),
         notice(title: "Inbound TCP · HTTPS (443)",
                body: "Source IP: 198.51.100.7\nDestination port: 443\n+3 repeats of this connection",
-               subject: "sample", kind: .connection, accepted: false),
+               subject: "sample", event: .tcpRejected),
         notice(title: "Inbound UDP · DNS (53)",
                body: "Source IP: 198.51.100.20\nDestination port: 53\nService: DNS",
-               subject: "sample", kind: .connection, accepted: true, proto: .udp),
+               subject: "sample", event: .udpAccepted),
         notice(title: "Inbound ICMP · ICMP echo request (ping)",
                body: "Source IP: 203.0.113.12\nState: No response",
-               subject: "sample", kind: .connection, accepted: false, proto: .icmp),
+               subject: "sample", event: .icmpNoResponse),
         notice(title: "Inbound TCP · Port 23",
                body: "Source IP: 203.0.113.99\nTCP flags: NONE\nScan probe: NULL scan (no flags)",
-               subject: "sample", kind: .scanProbe, accepted: false),
+               subject: "sample", event: .tcpScanProbe),
     ]
 
     /// Keeps the icon stage in step with the choices made in Settings.
