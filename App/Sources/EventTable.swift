@@ -50,7 +50,7 @@ struct EventTable: View {
                     .monospacedDigit()
                     .foregroundStyle(RowTint.of(event).color)
             }
-            .width(90)
+            .width(min: 40, ideal: 90)
             .customizationID("time")
 
             TableColumn("Source", value: \.sortSource) { (event: IncomingEvent) in
@@ -59,26 +59,26 @@ struct EventTable: View {
                 Text(verbatim: event.proto == .icmp ? host : "\(host):\(event.srcPort)").monospaced()
                     .foregroundStyle(RowTint.of(event).color)
             }
-            .width(min: 150, ideal: 200)
+            .width(min: 40, ideal: 200)
             .customizationID("source")
 
             TableColumn("Destination IP", value: \.dstIP) { (event: IncomingEvent) in
                 Text(event.dstIP).monospaced().foregroundStyle(RowTint.of(event).color)
             }
-            .width(min: 120, ideal: 150)
+            .width(min: 40, ideal: 150)
             .customizationID("dstIP")
 
             TableColumn("Dst port", value: \.dstPort) { (event: IncomingEvent) in
                 Text(verbatim: event.proto == .icmp ? "—" : String(event.dstPort)).monospacedDigit()
                     .foregroundStyle(RowTint.of(event).color)
             }
-            .width(80)
+            .width(min: 40, ideal: 80)
             .customizationID("dstPort")
 
             TableColumn("Proto", value: \.sortProto) { (event: IncomingEvent) in
                 Text(event.proto.rawValue).bold().foregroundStyle(RowTint.of(event).color)
             }
-            .width(60)
+            .width(min: 40, ideal: 60)
             .customizationID("proto")
 
             TableColumn("Interface", value: \.sortInterface) { (event: IncomingEvent) in
@@ -88,7 +88,7 @@ struct EventTable: View {
                     Text("—").foregroundStyle(.secondary)
                 }
             }
-            .width(min: 90, ideal: 120)
+            .width(min: 40, ideal: 120)
             .customizationID("interface")
 
             Group {
@@ -98,7 +98,7 @@ struct EventTable: View {
                         .foregroundStyle(event.tcpFlags == nil ? Color.secondary : RowTint.of(event).color)
                         .help(event.detail ?? "TCP flags set on the captured packet")
                 }
-                .width(min: 70, ideal: 90)
+                .width(min: 40, ideal: 90)
                 .customizationID("flags")
 
                 TableColumn("ICMP type", value: \.sortICMPType) { (event: IncomingEvent) in
@@ -110,21 +110,21 @@ struct EventTable: View {
                         Text("—").foregroundStyle(.secondary)
                     }
                 }
-                .width(min: 130, ideal: 190)
+                .width(min: 40, ideal: 190)
                 .customizationID("type")
 
                 TableColumn("Service", value: \.sortService) { (event: IncomingEvent) in
                     Text(event.service ?? "—")
                         .foregroundStyle(event.service == nil ? Color.secondary : RowTint.of(event).color)
                 }
-                .width(min: 80, ideal: 100)
+                .width(min: 40, ideal: 100)
                 .customizationID("service")
 
                 TableColumn("Host", value: \.sortHost) { (event: IncomingEvent) in
                     Text(event.hostname ?? "—").lineLimit(1)
                         .foregroundStyle(event.hostname == nil ? Color.secondary : RowTint.of(event).color)
                 }
-                .width(min: 120, ideal: 180)
+                .width(min: 40, ideal: 180)
                 .customizationID("host")
 
                 TableColumn("Process", value: \.sortProcess) { (event: IncomingEvent) in
@@ -135,7 +135,7 @@ struct EventTable: View {
                         Text("—").foregroundStyle(.secondary)
                     }
                 }
-                .width(min: 100, ideal: 150)
+                .width(min: 40, ideal: 150)
                 .customizationID("process")
 
                 TableColumn("State", value: \.sortState) { (event: IncomingEvent) in
@@ -148,6 +148,8 @@ struct EventTable: View {
                 .customizationID("state")
             }
         }
+        .background(ColumnAutofit(cellTexts: { title in model.filteredEvents.map { Self.cellText(title, $0) } },
+                                  monospaced: ["Source", "Destination IP", "Flags"], bold: ["Proto"]))
         .contextMenu(forSelectionType: IncomingEvent.ID.self) { ids in
             if !ids.isEmpty {
                 let picked = rows.filter { ids.contains($0.id) }
@@ -196,6 +198,29 @@ struct EventTable: View {
                         : "Press Start to begin monitoring.")
                 )
             }
+        }
+    }
+
+    /// The text each column shows for an event, used to size a column to its content.
+    private static func cellText(_ title: String, _ e: IncomingEvent) -> String {
+        switch title {
+        case "Time": return e.timestamp.formatted(.dateTime.hour().minute().second())
+        case "Source":
+            let host = e.srcIP.contains(":") ? "[\(e.srcIP)]" : e.srcIP
+            return e.proto == .icmp ? host : "\(host):\(e.srcPort)"
+        case "Destination IP": return e.dstIP
+        case "Dst port": return e.proto == .icmp ? "—" : String(e.dstPort)
+        case "Proto": return e.proto.rawValue
+        case "Interface": return e.interface.map(InterfaceNames.label(for:)) ?? "—"
+        case "Flags": return e.tcpFlags ?? "—"
+        case "ICMP type":
+            guard e.proto == .icmp, let d = e.detail else { return "—" }
+            return ICMPKind.typeNumber(of: d).map { "\($0) · \(d)" } ?? d
+        case "Service": return e.service ?? "—"
+        case "Host": return e.hostname ?? "—"
+        case "Process": return e.processName.map { n in e.pid.map { "\(n) (\($0))" } ?? n } ?? "—"
+        case "State": return e.action.rawValue + "    "
+        default: return ""
         }
     }
 

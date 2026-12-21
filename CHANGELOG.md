@@ -4,6 +4,11 @@ All notable changes to **PortSentry**. Format based on
 [Keep a Changelog](https://keepachangelog.com/); this project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- Double-click the divider at the right edge of a column header to size that column to its widest content. Columns can now also be narrowed freely.
+
 ## [1.3.0] - 2026-12-21
 
 ### Added
