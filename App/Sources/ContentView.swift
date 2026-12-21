@@ -5,13 +5,19 @@ struct ContentView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
+    @State private var selection: Set<IncomingEvent.ID> = []
+    @AppStorage("showInspector") private var showInspector = true
 
     var body: some View {
         @Bindable var model = model
         VStack(spacing: 0) {
             StatusBar()
             Divider()
-            EventTable()
+            EventTable(selection: $selection)
+        }
+        .inspector(isPresented: $showInspector) {
+            EventInspector(event: selection.count == 1 ? model.filteredEvents.first { selection.contains($0.id) } : nil)
+                .inspectorColumnWidth(min: 280, ideal: 320, max: 480)
         }
         .onAppear {
             model.openMainWindow = { openWindow(id: "main") }
@@ -39,6 +45,10 @@ struct ContentView: View {
                     Text("Warning+").tag(Severity.warning)
                     Text("Critical").tag(Severity.critical)
                 }
+            }
+            ToolbarItem {
+                Button { showInspector.toggle() } label: { Label("Inspector", systemImage: "sidebar.right") }
+                    .help("Show or hide the details sidebar")
             }
             ToolbarItem {
                 Menu {

@@ -292,3 +292,18 @@ R. ICMP types (requires the helper reinstalled)
  R6. Stealth mode on, ping -> No response; turn it off afterwards.
  R7. Idle network: nothing from IPv6 neighbor discovery (off by default).
  R8. Untick ICMP > Multicast / Broadcast: ping 255.255.255.255 from another Mac -> row appears; re-tick.
+
+S. Table colors
+ S1. TCP rows are blue, UDP teal, ICMP violet (all cells of the row), readable in light and dark appearance.
+ S2. A scan probe row (nping --tcp --flags FIN,PSH,URG, or nmap -sX) is orange whatever its protocol.
+ S3. The State dot: green Accepted, red Rejected, gray No response, plain for Attempt.
+ S4. Toolbar Color legend (palette button) opens the key, with the protocol colors and the state dots.
+ S5. Hide and reorder columns: the colors stay on every cell.
+ S6. Help window: "Reading the table", "Accepted, Rejected, No response" and "Choosing what is recorded" topics exist and match the app.
+ S7. Click a row: the sidebar shows its details; click another row: it follows; click a row that scrolls out or is filtered away: it shows "No selection".
+ S8. Toolbar Inspector button hides and shows the sidebar; the choice is kept after relaunch.
+ S9. Select text in the sidebar and copy it; Copy details puts the summary on the clipboard.
+ S10. A TCP row shows flags, an ICMP row shows type number and kind and no ports, a UDP row shows neither.
+ S11. Click a column header: rows sort by it; click again: reversed.
+ S12. Select 3 rows (Shift-click), right-click, Copy Row: paste gives 3 tab-separated lines.
+ S13. Right-click a row, "Ignore <ip>": new events from that IP stop appearing.
