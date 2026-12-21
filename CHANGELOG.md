@@ -4,7 +4,7 @@ All notable changes to **PortSentry**. Format based on
 [Keep a Changelog](https://keepachangelog.com/); this project follows
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.3.0] - 2026-12-21
 
 ### Added
 - Sortable columns and a row context menu (copy rows, copy source IP / destination port, ignore source IP); multiple rows can be selected.
