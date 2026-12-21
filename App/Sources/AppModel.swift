@@ -4,6 +4,7 @@ import Observation
 import OSLog
 import UserNotifications
 import PortSentryCore
+import SignalCore
 
 /// Where the app icon is shown.
 enum IconMode: String, CaseIterable, Sendable {
@@ -85,6 +86,8 @@ final class AppModel {
     /// Bridge to SwiftUI's openWindow, set by ContentView; lets the AppDelegate
     /// reopen the single main window after it was closed.
     @ObservationIgnored var openMainWindow: (() -> Void)?
+    /// Set when a banner is clicked; the window selects that row.
+    var focusedEventID: UUID?
     /// Bridge to SwiftUI's openSettings, so the menu-bar item can open Settings
     /// even when the app is in the background (no key window).
     @ObservationIgnored var openSettingsWindow: (() -> Void)?
@@ -376,6 +379,22 @@ final class AppModel {
         event.proto == .icmp && event.action == .attempt && !ICMPKind.of(detail: event.detail).expectsReply
     }
 
+    /// How serious the news is, for the banner's per-severity style.
+    static func noticeEmphasis(_ event: IncomingEvent) -> IconBadge? {
+        switch event.severity {
+        case .critical: return .critical
+        case .warning: return .warning
+        case .info: return NotificationKind.of(event) == .scanProbe ? .warning : nil
+        }
+    }
+
+    /// Clicking a banner brings the window forward with that event selected.
+    func reveal(_ event: IncomingEvent) {
+        openMainWindow?()
+        NSApp.activate(ignoringOtherApps: true)
+        focusedEventID = event.id
+    }
+
     private func present(_ event: IncomingEvent, notes: [String] = []) {
         switch alertStyle {
         case .banner:
@@ -383,7 +402,12 @@ final class AppModel {
             let subject = "\(event.srcIP)|\(event.dstPort)|\(event.proto.rawValue)"
             alerts.show(title: title, body: (bodyLines(for: event) + notes).joined(separator: "\n"), subject: subject, kind: NotificationKind.of(event),
                         accepted: Self.noticeAccepted(event), proto: event.proto,
-                        informational: Self.noticeInformational(event))
+                        informational: Self.noticeInformational(event),
+                        emphasis: Self.noticeEmphasis(event),
+                        onInteraction: { [weak self] interaction in
+                            guard interaction == .clicked else { return }
+                            Task { @MainActor in self?.reveal(event) }
+                        })
         case .system:
             presentSystem(event, notes: notes)
         }

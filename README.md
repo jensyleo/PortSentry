@@ -58,6 +58,8 @@ For every inbound attempt, PortSentry enriches the raw packet with:
 
 **Details sidebar.** Click a row to see everything about it in the inspector on the right — connection, remote source, destination, local process, TCP flags or ICMP type — and copy it as text. The toolbar's Inspector button shows or hides it.
 
+**Alerts that get noticed.** Banners carry their severity: warnings (scan probes, floods) get an orange outline and a sound, critical ones a red outline, another sound and stay until closed — all adjustable under Settings ▸ Appearance ▸ Banner styles. Clicking a banner brings the window forward with that event selected, and Settings ▸ History keeps the banners that were shown.
+
 **Settings ▸ Notifications** lets you choose which of these fields appear in
 notifications and reorder them, switch each notice (connection, scan probe)
 on or off and give it its own icon; **Settings ▸ Preview** shows sample

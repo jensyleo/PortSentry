@@ -106,6 +106,11 @@ enum HelpLibrary {
             HelpSection(heading: "ICMP types", paragraphs: [
                 "Settings ▸ Capture ▸ ICMP types to record lists every kind of ICMP message with its type numbers (echo request 8 / IPv6 128, timestamp 13, destination unreachable 3…). Requests aimed at this Mac are on by default; replies, errors, redirects and discovery messages are off. Record all types turns everything on, Defaults restores the original choice.",
             ]),
+            HelpSection(heading: "Making alerts hard to miss", paragraphs: [
+                "Banners carry how serious they are. Settings ▸ Appearance ▸ Banner styles gives each level its own outline colour, sound and a Stay until closed option; out of the box warnings (scan probes, floods) get an orange outline and a sound, and critical alerts a red outline, another sound and stay on screen until closed. Settings ▸ Appearance also sets the corner, size, text size, background, themes, quiet hours and an optional grouping of bursts.",
+                "Click a banner to bring the window forward with that event selected and its details open.",
+                "Settings ▸ History lists the banners that were shown, newest first, for as many days as you choose, so nothing missed while away is lost. It can be switched off, which also empties it.",
+            ]),
             HelpSection(heading: "Ignored IPs", paragraphs: [
                 "Settings ▸ Capture ▸ Ignored IPs drops everything from the addresses you list.",
             ]),
@@ -115,7 +120,7 @@ enum HelpLibrary {
                 "Settings ▸ Notifications lets you choose which fields appear in each notification (per-field toggle) and drag to reorder them, switch each notice on or off and give it its own icon; Settings ▸ Preview shows sample banners. A field with no data for a given event (e.g. no resolved service, host, or process) is omitted rather than shown empty.",
                 "TCP, UDP and ICMP notices each have their own icon — a green check when this Mac accepted the attempt, a red cross when it did not.",
                 "Every connection is recorded in the table; notifications are filtered so they never flood the screen. Settings ▸ Alerts ▸ Rules has three layers: (1) which sources and ports may notify at all — any source, only outside or only inside your network, only chosen ports, never other ports; (2) a repeat cooldown, 3 seconds by default — the same source, port and protocol seen again inside the interval is recorded but not notified; (3) a burst guard, 5 notifications per 10 seconds by default — a port scan cannot produce more than a few banners. The next notification reports how many repeats or other attempts were held back.",
-                "Each notification is removed automatically after 5 seconds if not interacted with, so they don't pile up in Notification Center.",
+                "Each notification is removed automatically after 5 seconds if not interacted with (except those set to stay until closed), so they don't pile up in Notification Center.",
             ]),
             HelpSection(heading: "Ignored IPs", paragraphs: [
                 "Settings ▸ Capture ▸ Ignored IPs suppresses events from IPs you don't want to hear about — supports an exact IP, a wildcard (192.168.1.*), or a range (192.168.1.10-192.168.1.50, or the last-octet shorthand 192.168.1.10-50).",

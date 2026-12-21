@@ -200,6 +200,10 @@ struct SettingsView: View {
             NotificationPreviewView(editIcons: { tab = "notifications" })
                 .tabItem { Label("Preview", systemImage: "eye") }
                 .tag("preview")
+
+            HistoryView(store: model.alerts.history)
+                .tabItem { Label("History", systemImage: "clock.arrow.circlepath") }
+                .tag("history")
         }
         DoneFooter()
         }

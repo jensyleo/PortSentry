@@ -19,6 +19,9 @@ struct ContentView: View {
             EventInspector(event: selection.count == 1 ? model.filteredEvents.first { selection.contains($0.id) } : nil)
                 .inspectorColumnWidth(min: 280, ideal: 320, max: 480)
         }
+        .onChange(of: model.focusedEventID) { _, id in
+            if let id { selection = [id]; showInspector = true }
+        }
         .onAppear {
             model.openMainWindow = { openWindow(id: "main") }
             model.openSettingsWindow = { openSettings() }
