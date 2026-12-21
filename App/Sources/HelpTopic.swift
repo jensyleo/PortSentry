@@ -32,9 +32,9 @@ enum HelpLibrary {
     static let topics: [HelpTopic] = [
         HelpTopic(id: "what-it-does", title: "What Port Sentry does", symbol: "sparkles", sections: [
             HelpSection(paragraphs: [
-                "Port Sentry monitors inbound network activity and reports every incoming TCP connection attempt toward any port, whether or not a service is listening — enriched with the service name, reverse-DNS host, source IP category, and the owning process, PID and user.",
-                "Inbound TCP attempts (SYN), UDP datagrams and ICMP requests are reported. Replies to this Mac's own outbound traffic are never shown. ICMP requests aimed at this Mac (ping, timestamp, address-mask) are reported too. Each one is marked Accepted, Rejected or No response according to how this Mac answered; a ping is Accepted when this Mac sends an echo reply and No response otherwise.",
-                "Traffic originated by this machine itself, and loopback traffic, are filtered out on purpose.",
+                "Port Sentry monitors inbound network activity and reports what reaches this Mac: TCP connection attempts, UDP datagrams and ICMP messages, toward any port, whether or not a service is listening — enriched with the service name, reverse-DNS host, source IP category, the interface it arrived on, and the owning process, PID and user.",
+                "Every attempt is marked Accepted, Rejected or No response according to how this Mac actually answered it (see \"Accepted, Rejected, No response\").",
+                "Replies to this Mac's own outbound traffic are never shown, and neither is traffic this machine originates itself or loopback traffic.",
             ]),
         ]),
         HelpTopic(id: "getting-started", title: "Getting started", symbol: "play.circle", sections: [
@@ -43,24 +43,74 @@ enum HelpLibrary {
                 "If the app was rebuilt with a newer daemon than the one installed, the status bar and Settings ▸ Capture show \"Update helper…\" instead — the capture/filtering logic lives in the daemon, so rebuilding the app alone doesn't change its behavior until the daemon is redeployed.",
             ]),
             HelpSection(heading: "Generate a test event", paragraphs: [
-                "Press Start, then connect from another host on the network, e.g. \"nc <this-mac-ip> 22\" — traffic from this Mac itself is filtered out, so testing from the same machine won't show anything.",
+                "Press Start, then reach this Mac from another host on the network — \"nc -z <this-mac-ip> 22\" for TCP, \"nc -u -z <this-mac-ip> 5000\" for UDP, \"ping <this-mac-ip>\" for ICMP. Traffic from this Mac to itself never leaves the machine, so testing from the same Mac won't show anything.",
             ]),
         ]),
         HelpTopic(id: "source-destination", title: "Reading source & destination", symbol: "arrow.left.arrow.right", sections: [
             HelpSection(paragraphs: [
-                "Source and destination are shown relative to the traffic direction. Since all traffic in this phase is inbound:",
+                "Source and destination are shown relative to the traffic direction. Everything listed is inbound:",
             ]),
             HelpSection(rows: [
                 .init(term: "Source", detail: "The remote/external host that started the connection — its IP is the external address, and its port is usually the remote ephemeral (high) port."),
                 .init(term: "Destination", detail: "This Mac. The destination port is the port being targeted here (e.g. 22 for an inbound SSH attempt), not the high port that originates the connection — the Service name is derived from this port."),
             ]),
             HelpSection(paragraphs: [
-                "Because Phase 1 only reports inbound SYNs (without ACK), this is reliable: a SYN-ACK reply to this Mac's own outbound connection is never mistaken for an inbound attempt, and outbound packets are never captured at all — the kernel BPF device is set to return received packets only.",
+                "Replies to this Mac's own outbound traffic are recognised and left out: a SYN-ACK answering a connection this Mac started, or a UDP datagram coming back from the address and port this Mac just talked to, is never mistaken for an inbound attempt. ICMP has no ports, so its Source column shows only the address and Dst port shows a dash.",
+            ]),
+        ]),
+        HelpTopic(id: "reading-table", title: "Reading the table", symbol: "tablecells", sections: [
+            HelpSection(heading: "Colors", paragraphs: [
+                "Each row is tinted by its protocol: TCP blue, UDP teal, ICMP violet — the same hues as the notification icons. A warning row (for example a scan probe) is orange and a critical one red, whatever the protocol, so they stand out. The toolbar's Color legend button shows the key.",
+                "The dot in the State column shows how this Mac answered: green Accepted, red Rejected, gray No response, plain Attempt for informational messages.",
+            ]),
+            HelpSection(heading: "Columns", rows: [
+                .init(term: "Time", detail: "When the attempt arrived."),
+                .init(term: "Source", detail: "The remote address and port (just the address for ICMP)."),
+                .init(term: "Destination IP / Dst port", detail: "This Mac and the targeted port (a dash for ICMP)."),
+                .init(term: "Proto", detail: "TCP, UDP or ICMP."),
+                .init(term: "Interface", detail: "The network interface the packet arrived on, e.g. en0 (Wi-Fi). Rows recorded before this column existed show a dash."),
+                .init(term: "Flags", detail: "The TCP flags of the captured packet (SYN, FIN+PSH+URG…). Dash for UDP and ICMP."),
+                .init(term: "ICMP type", detail: "For ICMP, the type number and name, e.g. \"8 · ICMP echo request (ping)\"."),
+                .init(term: "Service", detail: "The service usually found on the destination port."),
+                .init(term: "Host", detail: "Reverse-DNS name of the source, when it resolves."),
+                .init(term: "Process", detail: "The local process (and PID) bound to the targeted port, when there is one."),
+                .init(term: "State", detail: "Accepted, Rejected, No response or Attempt."),
+            ]),
+            HelpSection(heading: "Details sidebar", paragraphs: [
+                "Click a row to see everything known about it in the sidebar on the right: protocol and state, time, interface, the remote source (address, port, host, IP category), this Mac's destination (address, port, service), the local process (name, PID, user), the TCP flags or the ICMP type, and the detail text. Everything can be selected and copied, and Copy details puts a plain-text summary on the clipboard. The toolbar's Inspector button shows or hides the sidebar.",
+            ]),
+            HelpSection(heading: "Choosing and moving columns", paragraphs: [
+                "Right-click the table header, or use the toolbar's Columns menu, to show or hide any column; drag a header to move it. The choice is remembered. Columns ▸ Reset Columns restores the default layout.",
+            ]),
+        ]),
+        HelpTopic(id: "states", title: "Accepted, Rejected, No response", symbol: "checkmark.seal", sections: [
+            HelpSection(paragraphs: [
+                "Port Sentry does not guess whether a port is open: it watches what this Mac sends back and pairs each attempt with its answer. The helper also sees the packets this Mac sends, which is what makes this possible.",
+            ]),
+            HelpSection(rows: [
+                .init(term: "TCP", detail: "Accepted when this Mac answers the SYN with SYN+ACK; Rejected when it answers RST (nothing listens there); No response when nothing comes back within 1.5 seconds (a firewall drop or stealth mode)."),
+                .init(term: "UDP", detail: "Accepted when this Mac sends a reply or a process is bound to the port; Rejected when it sends an ICMP port unreachable; No response otherwise (2-second wait). More datagrams of the same stream within 30 seconds add no extra rows."),
+                .init(term: "ICMP", detail: "A request (ping, timestamp, information, address mask) is Accepted when this Mac answers — macOS answers pings but not timestamp or address-mask requests — and No response otherwise. ICMP has no port, so it is never Rejected. Other ICMP messages (errors, redirects, router and neighbor discovery) are informational and shown as Attempt."),
+            ]),
+            HelpSection(paragraphs: [
+                "A repeated attempt (the same remote address and port) is folded into one row while its answer is pending.",
+            ]),
+        ]),
+        HelpTopic(id: "what-is-recorded", title: "Choosing what is recorded", symbol: "line.3.horizontal.decrease.circle", sections: [
+            HelpSection(heading: "Broadcast and multicast", paragraphs: [
+                "Settings ▸ Capture ▸ Ignore broadcast and multicast traffic has a Broadcast and a Multicast checkbox for each of TCP, UDP and ICMP, all checked by default. Broadcast is traffic to 255.255.255.255 or to your network's broadcast address (for example 192.168.1.255); multicast is traffic to a group address (224.0.0.0/4, ff00::/8). Both are device-discovery chatter — mDNS, SSDP, NetBIOS, media servers announcing themselves — not connections aimed at this Mac. Uncheck a box to record that kind. Rows already saved are kept.",
+            ]),
+            HelpSection(heading: "ICMP types", paragraphs: [
+                "Settings ▸ Capture ▸ ICMP types to record lists every kind of ICMP message with its type numbers (echo request 8 / IPv6 128, timestamp 13, destination unreachable 3…). Requests aimed at this Mac are on by default; replies, errors, redirects and discovery messages are off. Record all types turns everything on, Defaults restores the original choice.",
+            ]),
+            HelpSection(heading: "Ignored IPs", paragraphs: [
+                "Settings ▸ Capture ▸ Ignored IPs drops everything from the addresses you list.",
             ]),
         ]),
         HelpTopic(id: "notifications", title: "Alerts & notifications", symbol: "bell", sections: [
             HelpSection(paragraphs: [
-                "Settings ▸ Alerts lets you choose which fields appear in each notification (per-field toggle) and drag to reorder them. A field with no data for a given event (e.g. no resolved service, host, or process) is omitted rather than shown empty.",
+                "Settings ▸ Notifications lets you choose which fields appear in each notification (per-field toggle) and drag to reorder them, switch each notice on or off and give it its own icon; Settings ▸ Preview shows sample banners. A field with no data for a given event (e.g. no resolved service, host, or process) is omitted rather than shown empty.",
+                "TCP, UDP and ICMP notices each have their own icon — a green check when this Mac accepted the attempt, a red cross when it did not.",
                 "Every connection is recorded in the table; notifications are filtered so they never flood the screen. Settings ▸ Alerts ▸ Rules has three layers: (1) which sources and ports may notify at all — any source, only outside or only inside your network, only chosen ports, never other ports; (2) a repeat cooldown, 3 seconds by default — the same source, port and protocol seen again inside the interval is recorded but not notified; (3) a burst guard, 5 notifications per 10 seconds by default — a port scan cannot produce more than a few banners. The next notification reports how many repeats or other attempts were held back.",
                 "Each notification is removed automatically after 5 seconds if not interacted with, so they don't pile up in Notification Center.",
             ]),

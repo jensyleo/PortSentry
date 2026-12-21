@@ -52,6 +52,10 @@ For every inbound attempt, PortSentry enriches the raw packet with:
 - **Owning process, PID and user** listening on the destination port (resolved
   by the privileged daemon via `libproc`)
 
+**Color coding.** Table rows are tinted by protocol — TCP blue, UDP teal, ICMP violet, the hues of the notice icons — with warnings in orange and critical rows in red; the State dot shows how this Mac answered (green Accepted, red Rejected, gray No response). A toolbar Color legend explains it.
+
+**Details sidebar.** Click a row to see everything about it in the inspector on the right — connection, remote source, destination, local process, TCP flags or ICMP type — and copy it as text. The toolbar's Inspector button shows or hides it.
+
 **Settings ▸ Notifications** lets you choose which of these fields appear in
 notifications and reorder them, switch each notice (connection, scan probe)
 on or off and give it its own icon; **Settings ▸ Preview** shows sample

@@ -6,6 +6,13 @@ All notable changes to **PortSentry**. Format based on
 
 ## [Unreleased]
 
+### Added
+- Details sidebar: selecting a row shows its full details in an inspector on the right (connection, remote source, destination, local process, TCP flags / ICMP type, detail), with a Copy details button. The toolbar's Inspector button shows or hides it.
+- Event table colors: rows are tinted by protocol (TCP blue, UDP teal, ICMP violet) and warnings / critical rows keep orange / red; the State dot is green (Accepted), red (Rejected) or gray (No response). A toolbar Color legend button explains the colors.
+
+### Changed
+- The in-app Help is brought up to date: new topics Reading the table, Accepted / Rejected / No response and Choosing what is recorded, and the stale TCP-only and receive-only statements are gone.
+
 ## [1.2.0] - 2026-12-17
 
 ### Added

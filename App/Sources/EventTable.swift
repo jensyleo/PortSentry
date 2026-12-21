@@ -4,10 +4,13 @@ import PortSentryCore
 /// Table of recent events.
 struct EventTable: View {
     @Environment(AppModel.self) private var model
+    /// The selected row; the inspector sidebar shows its details.
+    @Binding var selection: IncomingEvent.ID?
 
     /// Which columns are shown and in what order. Kept in this view (not the model) so
     /// dragging a column does not re-render the whole window, and saved on every change.
     @State private var columnCustomization = EventTable.loadColumnCustomization()
+    @State private var showLegend = false
 
     private static let storageKey = "PortSentry.eventTableColumnCustomization"
 
@@ -34,11 +37,11 @@ struct EventTable: View {
     }
 
     var body: some View {
-        Table(model.filteredEvents, columnCustomization: $columnCustomization) {
+        Table(model.filteredEvents, selection: $selection, columnCustomization: $columnCustomization) {
             TableColumn("Time") { (event: IncomingEvent) in
                 Text(event.timestamp, format: .dateTime.hour().minute().second())
                     .monospacedDigit()
-                    .foregroundStyle(color(for: event.severity))
+                    .foregroundStyle(RowTint.of(event).color)
             }
             .width(90)
             .customizationID("time")
@@ -47,31 +50,33 @@ struct EventTable: View {
                 // Address and ephemeral source port together (IPv6 in brackets).
                 let host = event.srcIP.contains(":") ? "[\(event.srcIP)]" : event.srcIP
                 Text(verbatim: event.proto == .icmp ? host : "\(host):\(event.srcPort)").monospaced()
+                    .foregroundStyle(RowTint.of(event).color)
             }
             .width(min: 150, ideal: 200)
             .customizationID("source")
 
             TableColumn("Destination IP") { (event: IncomingEvent) in
-                Text(event.dstIP).monospaced()
+                Text(event.dstIP).monospaced().foregroundStyle(RowTint.of(event).color)
             }
             .width(min: 120, ideal: 150)
             .customizationID("dstIP")
 
             TableColumn("Dst port") { (event: IncomingEvent) in
                 Text(verbatim: event.proto == .icmp ? "—" : String(event.dstPort)).monospacedDigit()
+                    .foregroundStyle(RowTint.of(event).color)
             }
             .width(80)
             .customizationID("dstPort")
 
             TableColumn("Proto") { (event: IncomingEvent) in
-                Text(event.proto.rawValue)
+                Text(event.proto.rawValue).bold().foregroundStyle(RowTint.of(event).color)
             }
             .width(60)
             .customizationID("proto")
 
             TableColumn("Interface") { (event: IncomingEvent) in
                 if let name = event.interface {
-                    Text(InterfaceNames.label(for: name)).lineLimit(1)
+                    Text(InterfaceNames.label(for: name)).lineLimit(1).foregroundStyle(RowTint.of(event).color)
                 } else {
                     Text("—").foregroundStyle(.secondary)
                 }
@@ -83,7 +88,7 @@ struct EventTable: View {
                 TableColumn("Flags") { (event: IncomingEvent) in
                     Text(event.tcpFlags ?? "—")
                         .monospaced()
-                        .foregroundStyle(event.tcpFlags == nil ? .secondary : .primary)
+                        .foregroundStyle(event.tcpFlags == nil ? Color.secondary : RowTint.of(event).color)
                         .help(event.detail ?? "TCP flags set on the captured packet")
                 }
                 .width(min: 70, ideal: 90)
@@ -93,6 +98,7 @@ struct EventTable: View {
                     if event.proto == .icmp, let detail = event.detail {
                         // "8 · ICMP echo request (ping)": number first, then the name.
                         Text(ICMPKind.typeNumber(of: detail).map { "\($0) · \(detail)" } ?? detail).lineLimit(1)
+                            .foregroundStyle(RowTint.of(event).color)
                     } else {
                         Text("—").foregroundStyle(.secondary)
                     }
@@ -101,13 +107,15 @@ struct EventTable: View {
                 .customizationID("type")
 
                 TableColumn("Service") { (event: IncomingEvent) in
-                    Text(event.service ?? "—").foregroundStyle(.secondary)
+                    Text(event.service ?? "—")
+                        .foregroundStyle(event.service == nil ? Color.secondary : RowTint.of(event).color)
                 }
                 .width(min: 80, ideal: 100)
                 .customizationID("service")
 
                 TableColumn("Host") { (event: IncomingEvent) in
-                    Text(event.hostname ?? "—").foregroundStyle(.secondary).lineLimit(1)
+                    Text(event.hostname ?? "—").lineLimit(1)
+                        .foregroundStyle(event.hostname == nil ? Color.secondary : RowTint.of(event).color)
                 }
                 .width(min: 120, ideal: 180)
                 .customizationID("host")
@@ -115,6 +123,7 @@ struct EventTable: View {
                 TableColumn("Process") { (event: IncomingEvent) in
                     if let name = event.processName {
                         Text(event.pid.map { "\(name) (\($0))" } ?? name).lineLimit(1)
+                            .foregroundStyle(RowTint.of(event).color)
                     } else {
                         Text("—").foregroundStyle(.secondary)
                     }
@@ -124,8 +133,8 @@ struct EventTable: View {
 
                 TableColumn("State") { (event: IncomingEvent) in
                     HStack(spacing: 6) {
-                        Circle().fill(color(for: event.severity)).frame(width: 8, height: 8)
-                        Text(event.action.rawValue)
+                        Circle().fill(StateColor.of(event.action)).frame(width: 8, height: 8)
+                        Text(event.action.rawValue).foregroundStyle(RowTint.of(event).color)
                     }
                 }
                 .width(110)
@@ -138,6 +147,11 @@ struct EventTable: View {
             }
         }
         .toolbar {
+            ToolbarItem {
+                Button { showLegend.toggle() } label: { Label("Color legend", systemImage: "paintpalette") }
+                    .help("What the row colors mean")
+                    .popover(isPresented: $showLegend, arrowEdge: .bottom) { RowTintLegend() }
+            }
             ToolbarItem {
                 Menu {
                     ForEach(Self.columns, id: \.id) { column in
@@ -163,14 +177,6 @@ struct EventTable: View {
                         : "Press Start to begin monitoring.")
                 )
             }
-        }
-    }
-
-    private func color(for severity: Severity) -> Color {
-        switch severity {
-        case .info: return .secondary
-        case .warning: return .orange
-        case .critical: return .red
         }
     }
 }
