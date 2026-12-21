@@ -69,9 +69,13 @@ final class AppModel {
             iconModeChanged?(iconMode)
         }
     }
-    /// Notification body fields (order + enabled). Persisted.
-    var notificationFields: [NotificationFieldSetting] {
+    /// Notification body fields (order + enabled) for each module. Persisted.
+    var notificationFields: [String: [NotificationFieldSetting]] {
         didSet { persistNotificationFields() }
+    }
+
+    func fields(for module: NoticeModule) -> [NotificationFieldSetting] {
+        notificationFields[module.rawValue] ?? NotificationSettings.defaultFields(for: module)
     }
 
     /// How alerts are presented (self-drawn banner or macOS notification).
@@ -113,23 +117,35 @@ final class AppModel {
     private static let alertStyleKey = "PortSentry.alertStyle"
 
     private static let iconModeKey = "PortSentry.iconMode"
-    // v2: fields split into Source/Destination IP and port.
+    // v2: one list for everything (fields split into Source/Destination IP and port).
+    // v3: one list per module.
     private static let notificationFieldsKey = "PortSentry.notificationFields.v2"
+    private static let notificationFieldsKeyV3 = "PortSentry.notificationFields.v3"
 
-    func resetNotificationFields() {
-        notificationFields = NotificationSettings.defaultFields
+    func resetNotificationFields(for module: NoticeModule) {
+        notificationFields[module.rawValue] = NotificationSettings.defaultFields(for: module)
     }
 
     private func persistNotificationFields() {
         guard let data = try? JSONEncoder().encode(notificationFields) else { return }
-        UserDefaults.standard.set(data, forKey: AppModel.notificationFieldsKey)
+        UserDefaults.standard.set(data, forKey: AppModel.notificationFieldsKeyV3)
     }
 
-    private static func loadNotificationFields() -> [NotificationFieldSetting] {
-        guard let data = UserDefaults.standard.data(forKey: notificationFieldsKey),
-              let saved = try? JSONDecoder().decode([NotificationFieldSetting].self, from: data)
-        else { return NotificationSettings.defaultFields }
-        return NotificationSettings.normalized(saved)
+    private static func loadNotificationFields() -> [String: [NotificationFieldSetting]] {
+        let defaults = UserDefaults.standard
+        if let data = defaults.data(forKey: notificationFieldsKeyV3),
+           let saved = try? JSONDecoder().decode([String: [NotificationFieldSetting]].self, from: data) {
+            return Dictionary(uniqueKeysWithValues: NoticeModule.allCases.map {
+                ($0.rawValue, NotificationSettings.normalized(saved[$0.rawValue] ?? [], for: $0))
+            })
+        }
+        // First run of v3: every module starts from the list that used to be shared.
+        let shared = defaults.data(forKey: notificationFieldsKey)
+            .flatMap { try? JSONDecoder().decode([NotificationFieldSetting].self, from: $0) }
+            ?? NotificationSettings.defaultFields
+        return Dictionary(uniqueKeysWithValues: NoticeModule.allCases.map {
+            ($0.rawValue, NotificationSettings.normalized(shared, for: $0))
+        })
     }
 
     var filteredEvents: [IncomingEvent] {
@@ -349,6 +365,19 @@ final class AppModel {
         return enabledKinds[event.kind.rawValue] ?? true
     }
     func setEnabled(_ event: NoticeEvent, _ on: Bool) { enabledNotices[event.rawValue] = on }
+    /// The preset that matches the current switches, or Custom.
+    var noticeProfile: NoticeProfile {
+        guard NoticeModule.allCases.allSatisfy({ isEnabled($0) }) else { return .custom }
+        let on = Set(NoticeEvent.allCases.filter { isEnabled($0) })
+        return [NoticeProfile.minimal, .recommended, .all].first { $0.events == on } ?? .custom
+    }
+
+    func applyProfile(_ profile: NoticeProfile) {
+        guard let events = profile.events else { return }
+        for module in NoticeModule.allCases { enabledNotices["module.\(module.rawValue)"] = true }
+        for event in NoticeEvent.allCases { enabledNotices[event.rawValue] = events.contains(event) }
+    }
+
     func isEnabled(_ module: NoticeModule) -> Bool { enabledNotices["module.\(module.rawValue)"] ?? true }
     func setEnabled(_ module: NoticeModule, _ on: Bool) { enabledNotices["module.\(module.rawValue)"] = on }
 
@@ -482,7 +511,7 @@ final class AppModel {
     /// enabled), one line per field. Redundant/empty fields are skipped.
     private func bodyLines(for event: IncomingEvent) -> [String] {
         var lines: [String] = []
-        for setting in notificationFields where setting.enabled {
+        for setting in fields(for: NoticeEvent.of(event).module) where setting.enabled {
             if let line = line(for: setting.field, event: event) {
                 lines.append(line)
             }

@@ -6,6 +6,10 @@ All notable changes to **PortSentry**. Format based on
 
 ## [Unreleased]
 
+### Added
+- Settings ▸ Notifications: a Profiles picker (Minimal, Recommended, All, Custom); a fourth module, Detections, with Port Scan, Connection Flood and Blocked by the Firewall as notifications of their own; the notification fields are chosen per module (ports, service and process are not offered for ICMP, TCP flags only for TCP); the module's own icon can be changed; the ICMP module lists the types that can notify (the same list as Settings ▸ Capture); the pencil in Settings ▸ Preview jumps to that notification's icon and highlights it; the Settings window can be resized.
+- Help and README: a complete description of every state (Accepted, Rejected, No response, Attempt, Scan probe, Port Scan, Flood, Blocked), how each is decided and which notification it raises.
+
 ### Changed
 - Settings ▸ Notifications is rebuilt as a list of modules (TCP, UDP, ICMP) beside the selected module's settings, with Notifications and Icons tabs: a switch per module, a checkbox per notification (accepted, rejected, no response, scan probe, ping answered / unanswered, ICMP message), a simulator, the fields shown, and an icon (symbol, own picture or default) for each notification. Settings ▸ Preview is organised the same way, and the banner appearance (sound, corner, time on screen per module) can now be set per protocol. Earlier per-notice icon choices are reset; the old scan-probe and connection switches carry over.
 

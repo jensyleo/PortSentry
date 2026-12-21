@@ -19,6 +19,16 @@ enum NotificationField: String, Codable, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    /// Whether a notification of this module can ever carry the field (no ports or process
+    /// for ICMP, TCP flags only for TCP).
+    func applies(to module: NoticeModule) -> Bool {
+        switch self {
+        case .flags: return module == .tcp || module == .detections
+        case .sourcePort, .destinationPort, .service, .process: return module != .icmp
+        default: return true
+        }
+    }
+
     var label: String {
         switch self {
         case .time:            return "Time"
@@ -67,12 +77,17 @@ enum NotificationSettings {
         .init(field: .flags, enabled: true),
     ]
 
-    /// Merges saved settings with the full field list, so newly added fields
-    /// appear (appended, disabled) and removed ones are dropped.
-    static func normalized(_ saved: [NotificationFieldSetting]) -> [NotificationFieldSetting] {
-        var result = saved.filter { NotificationField(rawValue: $0.field.rawValue) != nil }
+    /// The default list for one module: the shared defaults, minus fields it never has.
+    static func defaultFields(for module: NoticeModule) -> [NotificationFieldSetting] {
+        defaultFields.filter { $0.field.applies(to: module) }
+    }
+
+    /// Merges saved settings with the fields a module can carry, so newly added fields
+    /// appear (appended, disabled) and removed or inapplicable ones are dropped.
+    static func normalized(_ saved: [NotificationFieldSetting], for module: NoticeModule) -> [NotificationFieldSetting] {
+        var result = saved.filter { $0.field.applies(to: module) }
         let present = Set(result.map(\.field))
-        for missing in NotificationField.allCases where !present.contains(missing) {
+        for missing in NotificationField.allCases where missing.applies(to: module) && !present.contains(missing) {
             result.append(.init(field: missing, enabled: false))
         }
         return result

@@ -9,7 +9,7 @@ import PortSentryCore
 struct NotificationPreviewView: View {
     @Environment(AppModel.self) private var model
     /// Sends the user to the Notifications tab, on this module's icons.
-    var editIcons: (NoticeModule) -> Void = { _ in }
+    var editIcons: (NoticeModule, NoticeEvent?) -> Void = { _, _ in }
     @State private var selection: NoticeModule = .tcp
 
     private struct Scenario: Identifiable {
@@ -57,7 +57,7 @@ struct NotificationPreviewView: View {
                 }
                 .frame(maxWidth: 260)
                 Spacer()
-                Button { editIcons(selection) } label: { Label("Edit icons in Notifications", systemImage: "pencil") }
+                Button { editIcons(selection, nil) } label: { Label("Edit icons in Notifications", systemImage: "pencil") }
                     .controlSize(.small)
                     .help("Opens this module's icons in the Notifications tab, where they are chosen")
             }
@@ -86,6 +86,9 @@ struct NotificationPreviewView: View {
                     }
                 }
                 Spacer()
+                Button { editIcons(notice.module, notice) } label: { Image(systemName: "pencil") }
+                    .buttonStyle(.borderless)
+                    .help("Edit this notification's icon in Notifications")
             }
             HStack {
                 ForEach(scenarios(for: notice)) { scenario in
@@ -105,7 +108,7 @@ struct NotificationPreviewView: View {
             if let image = NSImage(contentsOfFile: path) { Image(nsImage: image).resizable().aspectRatio(contentMode: .fit) }
         default:
             if let art = notice.artwork { Image(nsImage: art).resizable().aspectRatio(contentMode: .fit) }
-            else { Image(systemName: notice.kind.defaultSymbol).resizable().aspectRatio(contentMode: .fit) }
+            else { Image(systemName: notice.defaultSymbol).resizable().aspectRatio(contentMode: .fit) }
         }
     }
 }

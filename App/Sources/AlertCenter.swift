@@ -86,8 +86,8 @@ final class AlertCenter {
     static func notice(title: String, body: String, subject: String, event: NoticeEvent,
                        emphasis: IconBadge? = nil,
                        onInteraction: NotificationInteractionHandler? = nil) -> NotificationEvent {
-        var icon: NotificationIcon = .symbol(event.kind.defaultSymbol)
-        if let data = NotificationKind.artworkData(accepted: event.accepted, proto: event.module.proto,
+        var icon: NotificationIcon = .symbol(event.defaultSymbol)
+        if event.artwork != nil, let data = NotificationKind.artworkData(accepted: event.accepted, proto: event.module.proto,
                                                    informational: event.informational) {
             icon = .imageData(data)
         }

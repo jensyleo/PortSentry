@@ -8,6 +8,7 @@ struct SettingsView: View {
     @State private var tab = "general"
     @State private var noticeModule: String?
     @State private var noticePane = "Notifications"
+    @State private var noticeHighlight: String?
 
     var body: some View {
         @Bindable var model = model
@@ -195,12 +196,12 @@ struct SettingsView: View {
             .tabItem { Label("Appearance", systemImage: "paintbrush") }
             .tag("appearance")
 
-            NotificationsSettingsView(selection: $noticeModule, pane: $noticePane, onShowPreview: { tab = "preview" })
+            NotificationsSettingsView(selection: $noticeModule, pane: $noticePane, highlighted: $noticeHighlight, onShowPreview: { tab = "preview" })
                 .tabItem { Label("Notifications", systemImage: "bell.badge") }
                 .tag("notifications")
 
-            NotificationPreviewView(editIcons: { module in
-                noticeModule = module.id; noticePane = "Icons"; tab = "notifications"
+            NotificationPreviewView(editIcons: { module, event in
+                noticeModule = module.id; noticePane = "Icons"; noticeHighlight = event?.rawValue; tab = "notifications"
             })
                 .tabItem { Label("Preview", systemImage: "eye") }
                 .tag("preview")
@@ -211,7 +212,7 @@ struct SettingsView: View {
         }
         DoneFooter()
         }
-        .frame(width: 680, height: 740)
+        .frame(minWidth: 680, idealWidth: 680, minHeight: 520, idealHeight: 740)
     }
 
     private var helperStatusText: String {

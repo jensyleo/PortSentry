@@ -317,3 +317,10 @@ S. Table colors
  S21. Icons tab: pick a symbol, choose a picture, Reset, Restore Default Icons; the banner from Simulate/Preview uses the chosen icon.
  S22. Switch UDP off: UDP traffic is still recorded in the table but no banner appears; switch it back on.
  S23. Uncheck "Scan Probe": an nmap -sN scan raises no banner; the rows are still recorded.
+ S24. Profiles: Minimal leaves only TCP Accepted, Scan Probe and the three detections checked; Recommended unchecks UDP No Response and ICMP Message; All checks everything; changing one box by hand shows Custom.
+ S25. Detections module: Simulate Port Scan / Flood / Blocked each show a banner (orange outline); the Icons tab lists them with a symbol.
+ S26. Fields are per module: reorder fields in TCP, open UDP: its order is unchanged; ICMP offers no port, service, process or flags fields; TCP offers flags.
+ S27. Change the module icon (Icons tab > Module icon): the sidebar row shows it; Reset restores it.
+ S28. ICMP module > ICMP types that can notify: unchecking a type here unchecks it in Settings > Capture and vice versa.
+ S29. Preview > pencil on a notification: Settings opens on that module's Icons tab, scrolled to the row and highlighted for about two seconds.
+ S30. Resize the Settings window taller/wider: it follows, and cannot be made smaller than 680 x 520.
