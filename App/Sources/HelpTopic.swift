@@ -76,6 +76,9 @@ enum HelpLibrary {
                 .init(term: "Process", detail: "The local process (and PID) bound to the targeted port, when there is one."),
                 .init(term: "State", detail: "Accepted, Rejected, No response or Attempt."),
             ]),
+            HelpSection(heading: "Sorting, selecting and copying", paragraphs: [
+                "Click a column header to sort by it; click again to reverse. Sorting is off until you click, and then the table is no longer newest-first. Select several rows with Shift or Command, then right-click for Copy Row (tab-separated, ready for a spreadsheet), Copy Source IP, Copy Destination Port, or Ignore the source IP.",
+            ]),
             HelpSection(heading: "Details sidebar", paragraphs: [
                 "Click a row to see everything known about it in the sidebar on the right: protocol and state, time, interface, the remote source (address, port, host, IP category), this Mac's destination (address, port, service), the local process (name, PID, user), the TCP flags or the ICMP type, and the detail text. Everything can be selected and copied, and Copy details puts a plain-text summary on the clipboard. The toolbar's Inspector button shows or hides the sidebar.",
             ]),

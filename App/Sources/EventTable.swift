@@ -5,7 +5,9 @@ import PortSentryCore
 struct EventTable: View {
     @Environment(AppModel.self) private var model
     /// The selected row; the inspector sidebar shows its details.
-    @Binding var selection: IncomingEvent.ID?
+    @Binding var selection: Set<IncomingEvent.ID>
+    /// Column sorting; empty keeps the model's own order (newest first).
+    @State private var sortOrder: [KeyPathComparator<IncomingEvent>] = []
 
     /// Which columns are shown and in what order. Kept in this view (not the model) so
     /// dragging a column does not re-render the whole window, and saved on every change.
@@ -36,9 +38,14 @@ struct EventTable: View {
         )
     }
 
+    /// The filtered events in the chosen column order.
+    private var rows: [IncomingEvent] {
+        sortOrder.isEmpty ? model.filteredEvents : model.filteredEvents.sorted(using: sortOrder)
+    }
+
     var body: some View {
-        Table(model.filteredEvents, selection: $selection, columnCustomization: $columnCustomization) {
-            TableColumn("Time") { (event: IncomingEvent) in
+        Table(rows, selection: $selection, sortOrder: $sortOrder, columnCustomization: $columnCustomization) {
+            TableColumn("Time", value: \.timestamp) { (event: IncomingEvent) in
                 Text(event.timestamp, format: .dateTime.hour().minute().second())
                     .monospacedDigit()
                     .foregroundStyle(RowTint.of(event).color)
@@ -46,7 +53,7 @@ struct EventTable: View {
             .width(90)
             .customizationID("time")
 
-            TableColumn("Source") { (event: IncomingEvent) in
+            TableColumn("Source", value: \.sortSource) { (event: IncomingEvent) in
                 // Address and ephemeral source port together (IPv6 in brackets).
                 let host = event.srcIP.contains(":") ? "[\(event.srcIP)]" : event.srcIP
                 Text(verbatim: event.proto == .icmp ? host : "\(host):\(event.srcPort)").monospaced()
@@ -55,26 +62,26 @@ struct EventTable: View {
             .width(min: 150, ideal: 200)
             .customizationID("source")
 
-            TableColumn("Destination IP") { (event: IncomingEvent) in
+            TableColumn("Destination IP", value: \.dstIP) { (event: IncomingEvent) in
                 Text(event.dstIP).monospaced().foregroundStyle(RowTint.of(event).color)
             }
             .width(min: 120, ideal: 150)
             .customizationID("dstIP")
 
-            TableColumn("Dst port") { (event: IncomingEvent) in
+            TableColumn("Dst port", value: \.dstPort) { (event: IncomingEvent) in
                 Text(verbatim: event.proto == .icmp ? "—" : String(event.dstPort)).monospacedDigit()
                     .foregroundStyle(RowTint.of(event).color)
             }
             .width(80)
             .customizationID("dstPort")
 
-            TableColumn("Proto") { (event: IncomingEvent) in
+            TableColumn("Proto", value: \.sortProto) { (event: IncomingEvent) in
                 Text(event.proto.rawValue).bold().foregroundStyle(RowTint.of(event).color)
             }
             .width(60)
             .customizationID("proto")
 
-            TableColumn("Interface") { (event: IncomingEvent) in
+            TableColumn("Interface", value: \.sortInterface) { (event: IncomingEvent) in
                 if let name = event.interface {
                     Text(InterfaceNames.label(for: name)).lineLimit(1).foregroundStyle(RowTint.of(event).color)
                 } else {
@@ -85,7 +92,7 @@ struct EventTable: View {
             .customizationID("interface")
 
             Group {
-                TableColumn("Flags") { (event: IncomingEvent) in
+                TableColumn("Flags", value: \.sortFlags) { (event: IncomingEvent) in
                     Text(event.tcpFlags ?? "—")
                         .monospaced()
                         .foregroundStyle(event.tcpFlags == nil ? Color.secondary : RowTint.of(event).color)
@@ -94,7 +101,7 @@ struct EventTable: View {
                 .width(min: 70, ideal: 90)
                 .customizationID("flags")
 
-                TableColumn("ICMP type") { (event: IncomingEvent) in
+                TableColumn("ICMP type", value: \.sortICMPType) { (event: IncomingEvent) in
                     if event.proto == .icmp, let detail = event.detail {
                         // "8 · ICMP echo request (ping)": number first, then the name.
                         Text(ICMPKind.typeNumber(of: detail).map { "\($0) · \(detail)" } ?? detail).lineLimit(1)
@@ -106,21 +113,21 @@ struct EventTable: View {
                 .width(min: 130, ideal: 190)
                 .customizationID("type")
 
-                TableColumn("Service") { (event: IncomingEvent) in
+                TableColumn("Service", value: \.sortService) { (event: IncomingEvent) in
                     Text(event.service ?? "—")
                         .foregroundStyle(event.service == nil ? Color.secondary : RowTint.of(event).color)
                 }
                 .width(min: 80, ideal: 100)
                 .customizationID("service")
 
-                TableColumn("Host") { (event: IncomingEvent) in
+                TableColumn("Host", value: \.sortHost) { (event: IncomingEvent) in
                     Text(event.hostname ?? "—").lineLimit(1)
                         .foregroundStyle(event.hostname == nil ? Color.secondary : RowTint.of(event).color)
                 }
                 .width(min: 120, ideal: 180)
                 .customizationID("host")
 
-                TableColumn("Process") { (event: IncomingEvent) in
+                TableColumn("Process", value: \.sortProcess) { (event: IncomingEvent) in
                     if let name = event.processName {
                         Text(event.pid.map { "\(name) (\($0))" } ?? name).lineLimit(1)
                             .foregroundStyle(RowTint.of(event).color)
@@ -131,7 +138,7 @@ struct EventTable: View {
                 .width(min: 100, ideal: 150)
                 .customizationID("process")
 
-                TableColumn("State") { (event: IncomingEvent) in
+                TableColumn("State", value: \.sortState) { (event: IncomingEvent) in
                     HStack(spacing: 6) {
                         Circle().fill(StateColor.of(event.action)).frame(width: 8, height: 8)
                         Text(event.action.rawValue).foregroundStyle(RowTint.of(event).color)
@@ -139,6 +146,18 @@ struct EventTable: View {
                 }
                 .width(110)
                 .customizationID("state")
+            }
+        }
+        .contextMenu(forSelectionType: IncomingEvent.ID.self) { ids in
+            if !ids.isEmpty {
+                let picked = rows.filter { ids.contains($0.id) }
+                Button(picked.count == 1 ? "Copy Row" : "Copy \(picked.count) Rows") { copy(picked.map(Self.line)) }
+                if let first = picked.first {
+                    Button("Copy Source IP") { copy([first.srcIP]) }
+                    if first.proto != .icmp { Button("Copy Destination Port") { copy([String(first.dstPort)]) } }
+                    Divider()
+                    Button("Ignore \(first.srcIP)…") { model.config.ignoredIPs.insert(first.srcIP) }
+                }
             }
         }
         .onChange(of: columnCustomization) {
@@ -179,4 +198,32 @@ struct EventTable: View {
             }
         }
     }
+
+    private func copy(_ lines: [String]) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(lines.joined(separator: "\n"), forType: .string)
+    }
+
+    /// One tab-separated line per row, for pasting into a spreadsheet.
+    private static func line(_ e: IncomingEvent) -> String {
+        [e.timestamp.formatted(date: .numeric, time: .standard),
+         e.proto.rawValue,
+         e.proto == .icmp ? e.srcIP : "\(e.srcIP):\(e.srcPort)",
+         e.proto == .icmp ? e.dstIP : "\(e.dstIP):\(e.dstPort)",
+         e.interface ?? "", e.tcpFlags ?? "", e.detail ?? "", e.service ?? "", e.hostname ?? "",
+         e.processName ?? "", e.action.rawValue].joined(separator: "\t")
+    }
+}
+
+/// Sort keys for the table columns (the optional fields compare as empty text).
+extension IncomingEvent {
+    var sortSource: String { srcIP }
+    var sortProto: String { proto.rawValue }
+    var sortInterface: String { interface ?? "" }
+    var sortFlags: String { tcpFlags ?? "" }
+    var sortICMPType: Int { proto == .icmp ? (ICMPKind.typeNumber(of: detail) ?? -1) : -1 }
+    var sortService: String { service ?? "" }
+    var sortHost: String { hostname ?? "" }
+    var sortProcess: String { processName ?? "" }
+    var sortState: String { action.rawValue }
 }

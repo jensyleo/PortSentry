@@ -304,3 +304,6 @@ S. Table colors
  S8. Toolbar Inspector button hides and shows the sidebar; the choice is kept after relaunch.
  S9. Select text in the sidebar and copy it; Copy details puts the summary on the clipboard.
  S10. A TCP row shows flags, an ICMP row shows type number and kind and no ports, a UDP row shows neither.
+ S11. Click a column header: rows sort by it; click again: reversed.
+ S12. Select 3 rows (Shift-click), right-click, Copy Row: paste gives 3 tab-separated lines.
+ S13. Right-click a row, "Ignore <ip>": new events from that IP stop appearing.

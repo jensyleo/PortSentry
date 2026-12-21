@@ -5,7 +5,7 @@ struct ContentView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
-    @State private var selection: IncomingEvent.ID?
+    @State private var selection: Set<IncomingEvent.ID> = []
     @AppStorage("showInspector") private var showInspector = true
 
     var body: some View {
@@ -16,7 +16,7 @@ struct ContentView: View {
             EventTable(selection: $selection)
         }
         .inspector(isPresented: $showInspector) {
-            EventInspector(event: model.filteredEvents.first { $0.id == selection })
+            EventInspector(event: selection.count == 1 ? model.filteredEvents.first { selection.contains($0.id) } : nil)
                 .inspectorColumnWidth(min: 280, ideal: 320, max: 480)
         }
         .onAppear {

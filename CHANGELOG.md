@@ -7,6 +7,7 @@ All notable changes to **PortSentry**. Format based on
 ## [Unreleased]
 
 ### Added
+- Sortable columns and a row context menu (copy rows, copy source IP / destination port, ignore source IP); multiple rows can be selected.
 - Details sidebar: selecting a row shows its full details in an inspector on the right (connection, remote source, destination, local process, TCP flags / ICMP type, detail), with a Copy details button. The toolbar's Inspector button shows or hides it.
 - Event table colors: rows are tinted by protocol (TCP blue, UDP teal, ICMP violet) and warnings / critical rows keep orange / red; the State dot is green (Accepted), red (Rejected) or gray (No response). A toolbar Color legend button explains the colors.
 
