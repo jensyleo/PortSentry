@@ -40,6 +40,8 @@ public actor MonitorService {
         guard !running else { return stream }
         running = true
 
+        client.setSelection(config.captureSelection)
+        client.onStatus = { [weak self] status in Task { await self?.statusChanged(status) } }
         let captureStream = client.start()
         captureTask = Task { [weak self] in
             for await event in captureStream {
@@ -77,10 +79,16 @@ public actor MonitorService {
     }
 
     public func update(config: MonitorConfiguration) {
-        // The capture interface is configured when installing the daemon; here
-        // only app-side filters change (e.g. ignored IPs).
+        // App-side filters take effect here; the interface choice goes to the daemon.
+        if config.captureSelection != self.config.captureSelection {
+            client.setSelection(config.captureSelection)
+        }
         self.config = config
     }
+
+    private var statusHandler: (@Sendable (CaptureStatus) -> Void)?
+    public func setStatusHandler(_ handler: (@Sendable (CaptureStatus) -> Void)?) { statusHandler = handler }
+    private func statusChanged(_ status: CaptureStatus) { statusHandler?(status) }
 
     /// Connection error with the helper (e.g. not installed / not running), or nil.
     public func captureStartupError() -> String? {

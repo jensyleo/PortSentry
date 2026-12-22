@@ -1,6 +1,7 @@
 import Foundation
 import AppKit
 import Observation
+import SwiftUI
 import OSLog
 import UserNotifications
 import PortSentryCore
@@ -40,6 +41,11 @@ final class AppModel {
     private(set) var isRunning = false
     /// Capture error message (e.g. missing privileges for /dev/bpf).
     private(set) var captureError: String?
+    /// Where the helper says it is capturing (nil before it has said, or with an old helper).
+    private(set) var captureStatus: CaptureStatus?
+    /// Interfaces shown in Settings ▸ Capture: the ones that can be captured now, plus any
+    /// the user chose that are not connected at the moment.
+    private(set) var captureInterfaceRows: [CaptureInterface] = []
 
     // Helper installation state
     private(set) var helperBusy = false
@@ -178,13 +184,47 @@ final class AppModel {
             let store = try EventStore()
             self.store = store
             self.events = (try? await store.recent(limit: maxInMemory)) ?? []
-            self.service = MonitorService(config: config, store: store)
+            let service = MonitorService(config: config, store: store)
+            self.service = service
+            await service.setStatusHandler { [weak self] status in
+                Task { @MainActor in self?.captureStatus = status; self?.refreshCaptureInterfaces() }
+            }
+            refreshCaptureInterfaces()
         } catch {
             logger.error("Could not initialize the store: \(error.localizedDescription)")
         }
         // Resume monitoring without showing any window.
         let wanted = UserDefaults.standard.object(forKey: Self.monitoringWantedKey) as? Bool ?? true
         if wanted, helperInstalled { start() }
+    }
+
+    func refreshCaptureInterfaces() {
+        var rows = CaptureInterface.candidates()
+        for name in config.captureSelection.names where !rows.contains(where: { $0.name == name }) {
+            rows.append(CaptureInterface(name: name, addresses: []))
+        }
+        if rows != captureInterfaceRows { captureInterfaceRows = rows }
+    }
+
+    func interfaceBinding(_ name: String) -> Binding<Bool> {
+        Binding(
+            get: { self.config.captureSelection.names.contains(name) },
+            set: { on in
+                var names = self.config.captureSelection.names.filter { $0 != name }
+                if on { names.append(name) }
+                self.config.captureSelection.names = names
+            })
+    }
+
+    func captureState(of name: String) -> String {
+        guard let status = captureStatus else { return isRunning ? "…" : "Stopped" }
+        if status.capturing.contains(name) { return "Capturing" }
+        if status.failed[name] != nil { return "Could not open" }
+        return config.captureSelection.mode == .selected && !config.captureSelection.names.contains(name) ? "Off" : "Waiting"
+    }
+
+    func captureStateColor(of name: String) -> Color {
+        captureStatus?.capturing.contains(name) == true ? .green : .secondary
     }
 
     func start() {

@@ -129,6 +129,8 @@ discovery chatter (mDNS, SSDP…) can be ignored — broadcast and multicast sep
 when this Mac sends an ICMP "port unreachable", and *No response* otherwise.
 More datagrams of the same stream within 30 s add no extra rows.
 
+**Interfaces:** capture runs on every interface that has an address — Wi-Fi, Ethernet, USB or Thunderbolt adapters, VPN tunnels — and follows them as they come and go; **Settings ▸ Capture ▸ Interfaces** shows each one's state and can limit capture to the ones you choose. The Interface column and the notifications say where a packet arrived.
+
 **ICMP:** every message is seen and **Settings ▸ Capture ▸ ICMP types to record** picks which kinds are kept: echo request (ping), echo reply, timestamp, information and address-mask requests, destination unreachable, time exceeded, redirect, router discovery, IPv6 neighbor discovery and any other type. Requests aimed at this Mac are on by default; a ping is *Accepted* when this Mac sends the echo reply and *No response* otherwise (firewall drop or stealth mode; macOS never answers timestamp or address-mask requests). The other kinds are informational and are recorded as they arrive. ICMP has no port, so it is never *Rejected*.
 
 ## Why a privileged helper (the security model)
@@ -224,8 +226,8 @@ that only PortSentry can talk to. Install it **once**:
 - **From the terminal (alternative):** a transparent, reviewable script:
 
   ```bash
-  sudo Scripts/install-helper.sh            # auto-detects the default interface
-  sudo Scripts/install-helper.sh "" en0     # or pin a specific interface
+  sudo Scripts/install-helper.sh            # captures on every active interface
+  sudo Scripts/install-helper.sh "" en0     # or pin a single interface
   ```
 
 Then open PortSentry and press **Start**. To generate a test event, connect
@@ -276,8 +278,7 @@ The `/dev/bpf*` devices return to `root:wheel 0600` on the next boot.
   CSV/JSON export, privileged helper with in-app install/update/uninstall,
   Dock/menu-bar/no-icon modes, app icon.
 - **Next:** detection engine (port scan / flood),
-  firewall-block events,
-  live-configurable capture interface.
+  firewall-block events. The traffic the capture does not see yet is listed in `ROADMAP-2.0.txt`.
 - **Later:** statistics & charts, whitelists/blacklists, whois, threat intel,
   rich non-native notifications.
 - **Advanced:** Network Extension backend for zero-privilege capture and precise

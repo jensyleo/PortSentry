@@ -8,6 +8,8 @@ public struct MonitorConfiguration: Sendable, Codable, Equatable {
 
     /// Network interface to capture (e.g. "en0"). `nil` = default route.
     public var captureInterface: String?
+    /// Which interfaces to capture on: every active one (default) or the user's choice.
+    public var captureSelection: CaptureSelection
 
     // MARK: Honeypot (later phase, currently unused)
 
@@ -55,6 +57,7 @@ public struct MonitorConfiguration: Sendable, Codable, Equatable {
 
     public init(
         captureInterface: String? = nil,
+        captureSelection: CaptureSelection = .automatic,
         honeypotTCPPorts: [Int] = MonitorConfiguration.defaultSensitivePorts.sorted(),
         honeypotUDPPorts: [Int] = [],
         portScanWindowSeconds: TimeInterval = 5,
@@ -71,6 +74,7 @@ public struct MonitorConfiguration: Sendable, Codable, Equatable {
         notificationRules: NotificationRules = .standard
     ) {
         self.captureInterface = captureInterface
+        self.captureSelection = captureSelection
         self.honeypotTCPPorts = honeypotTCPPorts
         self.honeypotUDPPorts = honeypotUDPPorts
         self.portScanWindowSeconds = portScanWindowSeconds
@@ -93,6 +97,7 @@ public struct MonitorConfiguration: Sendable, Codable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = MonitorConfiguration()
         captureInterface = try c.decodeIfPresent(String.self, forKey: .captureInterface)
+        captureSelection = try c.decodeIfPresent(CaptureSelection.self, forKey: .captureSelection) ?? d.captureSelection
         honeypotTCPPorts = try c.decodeIfPresent([Int].self, forKey: .honeypotTCPPorts) ?? d.honeypotTCPPorts
         honeypotUDPPorts = try c.decodeIfPresent([Int].self, forKey: .honeypotUDPPorts) ?? d.honeypotUDPPorts
         portScanWindowSeconds = try c.decodeIfPresent(TimeInterval.self, forKey: .portScanWindowSeconds) ?? d.portScanWindowSeconds

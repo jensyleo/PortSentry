@@ -53,6 +53,17 @@ struct SettingsView: View {
             .tabItem { Label("General", systemImage: "gearshape") }
             .tag("general")
 
+            // MARK: Appearance (SignalCore banners)
+            BannerAppearanceView(
+                store: model.alerts.appearance,
+                themes: model.alerts.themes,
+                moduleNames: NoticeModule.allCases.map(\.rawValue),
+                samples: AlertCenter.appearanceSamples,
+                showTest: { model.sendTestNotification() }
+            )
+            .tabItem { Label("Appearance", systemImage: "paintbrush") }
+            .tag("appearance")
+
             // MARK: Capture
             Form {
                 Section("Capture helper") {
@@ -76,6 +87,28 @@ struct SettingsView: View {
                         Text(message).font(.caption).foregroundStyle(.secondary)
                     }
                     Text("Capture is performed by a privileged daemon (portsentryd) so that only PortSentry sees the traffic. Installing asks once for your administrator password; afterwards the app connects automatically, even after a reboot.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Section("Interfaces") {
+                    Picker("Capture on", selection: $model.config.captureSelection.mode) {
+                        Text("Every active interface (recommended)").tag(CaptureSelection.Mode.automatic)
+                        Text("Only the ones I choose").tag(CaptureSelection.Mode.selected)
+                    }
+                    ForEach(model.captureInterfaceRows) { row in
+                        HStack {
+                            if model.config.captureSelection.mode == .selected {
+                                Toggle("", isOn: model.interfaceBinding(row.name)).labelsHidden()
+                            }
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(InterfaceNames.label(for: row.name))
+                                Text(row.addresses.isEmpty ? "No address" : row.addresses.prefix(2).joined(separator: " · "))
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Text(model.captureState(of: row.name)).font(.caption).foregroundStyle(model.captureStateColor(of: row.name))
+                        }
+                    }
+                    Text("Port Sentry listens on every interface that has an address — Wi-Fi, Ethernet, USB or Thunderbolt adapters, VPN tunnels — and follows them as they come and go. Interfaces with no address, or only a link-local one, carry nothing aimed at this Mac and are left out. Needs the helper updated once.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Section {
@@ -181,17 +214,6 @@ struct SettingsView: View {
             }
             .tabItem { Label("Alerts", systemImage: "bell") }
             .tag("alerts")
-
-            // MARK: Appearance (SignalCore banners)
-            BannerAppearanceView(
-                store: model.alerts.appearance,
-                themes: model.alerts.themes,
-                moduleNames: NoticeModule.allCases.map(\.rawValue),
-                samples: AlertCenter.appearanceSamples,
-                showTest: { model.sendTestNotification() }
-            )
-            .tabItem { Label("Appearance", systemImage: "paintbrush") }
-            .tag("appearance")
 
             NotificationsSettingsView(selection: $noticeModule, pane: $noticePane, highlighted: $noticeHighlight, onShowPreview: { tab = "preview" })
                 .tabItem { Label("Notifications", systemImage: "bell.badge") }

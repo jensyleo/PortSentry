@@ -325,3 +325,10 @@ S. Table colors
  S28. ICMP module > ICMP types that can notify: unchecking a type here unchecks it in Settings > Capture and vice versa.
  S29. Preview > pencil on a notification: Settings opens on that module's Icons tab, scrolled to the row and highlighted for about two seconds.
  S30. Resize the Settings window taller/wider: it follows, and cannot be made smaller than 680 x 520.
+
+ I1. After updating the helper: Settings > Capture > Interfaces lists en0 (and every other interface with an address) as "Capturing".
+ I2. Plug a USB Ethernet adapter with a cable: within ~3 s it appears as Capturing; traffic to its address is reported with that interface in the Interface column.
+ I3. Connect a VPN: its utun appears and traffic through the tunnel is reported on it. Disconnect: it disappears.
+ I4. Choose "Only the ones I choose", untick en0: traffic on en0 is no longer reported; tick it again: it is.
+ I5. Unplug the adapter: no errors in /var/log/portsentryd.log, the other interfaces keep working.
+ I6. With the old helper still installed the list shows no state ("..."), and Update... in Capture is offered.

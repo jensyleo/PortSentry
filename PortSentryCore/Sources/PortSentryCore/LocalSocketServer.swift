@@ -16,6 +16,11 @@ public final class LocalSocketServer: @unchecked Sendable {
     private var running = false
     private var acceptThread: Thread?
 
+    /// Called for every complete line a client sends (the app's choices).
+    public var onMessage: (@Sendable (Data) -> Void)?
+    /// Called when an authorized client has connected.
+    public var onConnect: (@Sendable () -> Void)?
+
     public init(path: String, verifyPeer: (@Sendable (Int32) -> Bool)? = nil) {
         self.path = path
         self.verifyPeer = verifyPeer
@@ -127,6 +132,35 @@ public final class LocalSocketServer: @unchecked Sendable {
             }
             lock.withLock { clients.append(client) }
             logger.info("Authorized client connected")
+            let reader = Thread { [weak self] in self?.readLoop(client) }
+            reader.name = "com.jensyleo.portsentry.client-reader"
+            reader.start()
+            onConnect?()
+        }
+    }
+
+    /// Reads the lines one client sends. Ends when the client goes away.
+    private func readLoop(_ fd: Int32) {
+        var pending = Data()
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while true {
+            guard lock.withLock({ running && clients.contains(fd) }) else { return }
+            var pfd = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+            let ready = poll(&pfd, 1, 1000)
+            if ready == 0 { continue }
+            if ready < 0 { if errno == EINTR { continue }; break }
+            let n = read(fd, &buffer, buffer.count)
+            if n <= 0 { break }
+            pending.append(contentsOf: buffer[0..<n])
+            if pending.count > 65536 { break }   // a line this long is not ours
+            while let nl = pending.firstIndex(of: 0x0A) {
+                let line = pending.subdata(in: pending.startIndex..<nl)
+                pending.removeSubrange(pending.startIndex...nl)
+                if !line.isEmpty { onMessage?(line) }
+            }
+        }
+        lock.withLock {
+            if clients.contains(fd) { clients.removeAll { $0 == fd }; close(fd) }
         }
     }
 
