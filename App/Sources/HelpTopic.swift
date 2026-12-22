@@ -140,25 +140,48 @@ enum HelpLibrary {
         ]),
         HelpTopic(id: "testing", title: "Testing with traffic", symbol: "checklist", sections: [
             HelpSection(paragraphs: [
-                "A Mac never captures its own traffic, so the checks below are sent from a second Mac on the same network, aimed at this Mac's IP address. Replace <ip> with it. They need the helper installed and monitoring on; nmap and nping come from brew install nmap.",
+                "This page teaches you to check that Port Sentry sees and reports every kind of inbound traffic. You will send a small packet from a second computer and watch what appears in the table and in the banner. Nothing here changes your Mac.",
             ]),
-            HelpSection(heading: "Scenario by scenario", rows: [
-                HelpSection.Row(term: "TCP accepted", detail: "On the Mac under test: nc -l 8000. From the other Mac: nc -z <ip> 8000. Expected: Green check, green outline."),
-                HelpSection.Row(term: "TCP rejected", detail: "nc -z <ip> 8999 (a port nobody listens on). Expected: Red cross, red outline."),
-                HelpSection.Row(term: "TCP no response", detail: "Stealth mode on (System Settings > Network > Firewall > Options), then nc -z -w 3 <ip> 8999. Expected: Gray dots, gray outline."),
-                HelpSection.Row(term: "Scan probe NULL / FIN / XMAS", detail: "sudo nmap -sN (or -sF, -sX) -p 20-30 -Pn <ip>. Expected: Orange exclamation, orange outline."),
-                HelpSection.Row(term: "Connect and SYN scans", detail: "nmap -sT -p 1-1024 <ip> and sudo nmap -sS -p 1-1024 <ip>. Expected: One row per port, accepted or rejected."),
-                HelpSection.Row(term: "UDP rejected", detail: "echo hi | nc -u -w 2 <ip> 9998 (closed port). Expected: Red cross on teal."),
-                HelpSection.Row(term: "UDP accepted", detail: "On the Mac under test: nc -u -l 9000. From the other Mac: echo hi | nc -u -w 2 <ip> 9000. Expected: Green check on teal."),
-                HelpSection.Row(term: "UDP no response", detail: "Stealth mode on, then echo hi | nc -u -w 2 <ip> 9998. Expected: Gray dots on teal."),
-                HelpSection.Row(term: "ICMP echo (ping)", detail: "ping -c 2 <ip>. Expected: Violet; answered, or no response with stealth mode."),
-                HelpSection.Row(term: "ICMP timestamp, information, address mask", detail: "sudo nping --icmp --icmp-type 13 (or 15, 17) -c 1 <ip>. Expected: Violet with a gray i badge (macOS does not answer)."),
-                HelpSection.Row(term: "ICMP unreachable, time exceeded, redirect, router", detail: "sudo nping --icmp --icmp-type 3 (or 11, 5, 10) -c 1 <ip>. Expected: Violet with a gray i badge."),
-                HelpSection.Row(term: "IPv6 echo and neighbor discovery", detail: "ping6 <ipv6> and sudo nping -6 --icmp --icmp-type 128 <ipv6>. Expected: Same icons, IPv6 addresses.")
+            HelpSection(heading: "Before you start", rows: [
+                HelpSection.Row(term: "A second computer", detail: "A Mac or Linux machine on the same network. A Mac never captures its own traffic, so tests sent from itself show nothing.", note: "Required"),
+                HelpSection.Row(term: "This Mac's IP address", detail: "Find it in System Settings > Network. In the commands below, replace <ip> with it.", note: "Required"),
+                HelpSection.Row(term: "Helper and monitoring", detail: "Settings > Capture must say the helper is installed, and the toolbar must show the monitor as running.", note: "Required"),
+                HelpSection.Row(term: "nmap and nping", detail: "On the second Mac run: brew install nmap. They send the special packets (scans, odd ICMP types).", note: "For scans and ICMP"),
             ]),
-            HelpSection(heading: "Everything at once", paragraphs: [
-                "From the repository: Scripts/live-traffic.sh <ip> runs scenarios T01 to T16 with a pause between them and prints a start time; then, on this Mac, Scripts/verify-live.sh <other-mac-ip> <start-time> prints PASS, FAIL or SKIP for each. Scripts/run-tests.sh runs the automatic tests (core and app).",
-                "Not detected yet: ACK, Window and Maimon scans, IPv4 fragments, IPv6 extension headers, ARP and other IP protocols. Port Scan and Flood detections only appear with Simulate for now.",
+            HelpSection(heading: "How to read each test", paragraphs: [
+                "Every test below has three parts: what it simulates, the command you type on the second computer, and what Port Sentry should show. A new row appears in the table within a second or two, and a banner appears if notifications are on for that module. If you see nothing, go to \"If a test shows nothing\" at the end.",
+                "Colors tell you the result at a glance: the icon background is the protocol (blue TCP, teal UDP, violet ICMP), and the badge or outline is the state (green accepted, red rejected, gray no response or information, orange warning).",
+            ]),
+            HelpSection(heading: "1. TCP", rows: [
+                HelpSection.Row(term: "Accepted connection", detail: "Simulates someone reaching a service you run. First, on THIS Mac, open a listener: nc -l 8000. Then, on the second computer: nc -z <ip> 8000. Expect a green check, green outline.", note: "Start here"),
+                HelpSection.Row(term: "Rejected connection", detail: "Simulates someone knocking on a closed port. On the second computer: nc -z <ip> 8999. Nobody listens on 8999, so the Mac refuses. Expect a red cross, red outline."),
+                HelpSection.Row(term: "No response", detail: "Simulates a Mac that stays silent. Turn on Stealth mode (System Settings > Network > Firewall > Options), then on the second computer: nc -z -w 3 <ip> 8999. Expect gray dots, gray outline. Turn Stealth mode off afterwards.", note: "Needs a setting"),
+                HelpSection.Row(term: "Scan probes (NULL, FIN, XMAS)", detail: "Simulates an attacker mapping your ports with unusual packets. On the second computer: sudo nmap -sN -p 20-30 -Pn <ip> (then -sF, then -sX). Expect an orange exclamation mark and an orange outline, one row per probe.", note: "Needs nmap"),
+                HelpSection.Row(term: "Full scans", detail: "Simulates a port sweep. On the second computer: nmap -sT -p 1-1024 <ip> and sudo nmap -sS -p 1-1024 <ip>. Expect many rows, mostly rejected; the banners are limited by the burst guard so they do not flood the screen.", note: "Many rows"),
+            ]),
+            HelpSection(heading: "2. UDP", rows: [
+                HelpSection.Row(term: "Accepted", detail: "On THIS Mac open a UDP listener: nc -u -l 9000. On the second computer: echo hi | nc -u -w 2 <ip> 9000. Expect a green check on a teal icon."),
+                HelpSection.Row(term: "Rejected", detail: "On the second computer: echo hi | nc -u -w 2 <ip> 9998 (closed port). The Mac answers that the port is unreachable. Expect a red cross on teal."),
+                HelpSection.Row(term: "No response", detail: "Stealth mode on, then echo hi | nc -u -w 2 <ip> 9998. Expect gray dots on teal.", note: "Needs a setting"),
+            ]),
+            HelpSection(heading: "3. ICMP", paragraphs: [
+                "ICMP carries control messages such as ping. Each type has its own name in the Details column. The commands use nping; the number is the ICMP type.",
+            ], rows: [
+                HelpSection.Row(term: "Ping (echo request, type 8)", detail: "ping -c 2 <ip>. Expect a violet icon; answered, or gray dots if Stealth mode is on."),
+                HelpSection.Row(term: "Timestamp, information, address mask (13, 15, 17)", detail: "sudo nping --icmp --icmp-type 13 -c 1 <ip> (then 15, then 17). Scanners use these to fingerprint a Mac; macOS does not answer. Expect a violet icon with a gray i badge."),
+                HelpSection.Row(term: "Destination unreachable, time exceeded, redirect, router (3, 11, 5, 10)", detail: "sudo nping --icmp --icmp-type 3 -c 1 <ip> (then 11, 5, 10). Expect the same violet icon with a gray i badge and the type's name in Details."),
+                HelpSection.Row(term: "IPv6", detail: "ping6 <ipv6-address> and sudo nping -6 --icmp --icmp-type 128 <ipv6-address>. Expect the same icons with IPv6 addresses. Neighbor discovery appears by itself on any IPv6 network."),
+            ]),
+            HelpSection(heading: "Everything in one go", paragraphs: [
+                "If you have the source repository, two scripts run the whole list for you. On the second computer: Scripts/live-traffic.sh <ip>. It runs scenarios T01 to T16 with a pause between each and prints a start time. Then, on this Mac: Scripts/verify-live.sh <second-computer-ip> <start-time>. It prints PASS, FAIL or SKIP for every scenario. Scripts/run-tests.sh runs the automatic tests of the app itself.",
+            ]),
+            HelpSection(heading: "If a test shows nothing", rows: [
+                HelpSection.Row(term: "The row never appears", detail: "Check that the helper is installed and monitoring is on, that the second computer can reach <ip> (try ping), and that Settings > Capture is not ignoring that source or hiding broadcast or private traffic."),
+                HelpSection.Row(term: "The row appears but no banner", detail: "The module may be off or silenced in Settings > Notifications, the repeat cooldown (3 seconds) may be holding it back, or the burst guard may have limited the banners. The table always records it."),
+                HelpSection.Row(term: "Rows show the wrong interface", detail: "Settings > General > Network interfaces chooses which interfaces are captured. Add the one your second computer uses."),
+            ]),
+            HelpSection(heading: "What is not detected yet", paragraphs: [
+                "ACK, Window and Maimon scans, IPv4 fragments, IPv6 extension headers, ARP and other IP protocols are not captured yet, so tests for them will show nothing. Port Scan and Connection Flood detections only appear with the Simulate button for now.",
             ]),
         ]),
         HelpTopic(id: "icon-window", title: "Icon & window", symbol: "menubar.rectangle", sections: [
