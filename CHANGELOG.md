@@ -17,6 +17,7 @@ All notable changes to **PortSentry**. Format based on
 - Banners now carry their severity, so Settings ▸ Appearance ▸ Banner styles applies to them. First run defaults: warnings get an orange outline and the Sosumi sound; critical alerts a red outline, the Basso sound and stay until closed. Existing appearance choices are left alone.
 - Clicking a banner brings the window forward with that event selected and the details sidebar open.
 - Settings ▸ History: the banners that were shown, newest first, kept for 1–90 days (7 by default), with a switch and Clear History.
+- Notifications can show the interface the traffic arrived on (new "Interface" field in Settings ▸ Notifications, on by default). The details sidebar is now closed by default; the toolbar button opens it.
 - Notification icons: the background is always the protocol (TCP blue, UDP teal, ICMP violet) and the badge in the corner is the state — green check, red cross, gray dots (no response), orange exclamation mark (scan probe), gray "i" (informational ICMP). No response and scan probe no longer look like Rejected, and Port Scan, Connection Flood and Blocked by the Firewall have orange shield icons of their own.
 - Informational ICMP (destination unreachable, time exceeded, redirect, router and neighbor discovery) gets a neutral gray icon with an "i" badge in notifications and in the details sidebar, instead of the red "rejected" one.
 - Double-click the divider at the right edge of a column header to size that column to its widest content. Columns can now also be narrowed freely.

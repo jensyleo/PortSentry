@@ -6,7 +6,7 @@ struct ContentView: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
     @State private var selection: Set<IncomingEvent.ID> = []
-    @AppStorage("showInspector") private var showInspector = true
+    @AppStorage("showInspector") private var showInspector = false
 
     var body: some View {
         @Bindable var model = model

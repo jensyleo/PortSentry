@@ -16,6 +16,7 @@ enum NotificationField: String, Codable, CaseIterable, Identifiable {
     case state
     case action
     case flags
+    case interface
 
     var id: String { rawValue }
 
@@ -45,6 +46,7 @@ enum NotificationField: String, Codable, CaseIterable, Identifiable {
         case .state:           return "State"
         case .action:          return "Action"
         case .flags:           return "TCP flags"
+        case .interface:       return "Interface (where it arrived)"
         }
     }
 }
@@ -62,6 +64,7 @@ enum NotificationSettings {
     /// Default order and enabled state (chosen by the user).
     static let defaultFields: [NotificationFieldSetting] = [
         .init(field: .sourceIP, enabled: true),
+        .init(field: .interface, enabled: true),
         .init(field: .destinationPort, enabled: true),
         .init(field: .host, enabled: true),
         .init(field: .service, enabled: true),
@@ -83,12 +86,12 @@ enum NotificationSettings {
     }
 
     /// Merges saved settings with the fields a module can carry, so newly added fields
-    /// appear (appended, disabled) and removed or inapplicable ones are dropped.
+    /// appear (appended, disabled except Interface) and removed or inapplicable ones are dropped.
     static func normalized(_ saved: [NotificationFieldSetting], for module: NoticeModule) -> [NotificationFieldSetting] {
         var result = saved.filter { $0.field.applies(to: module) }
         let present = Set(result.map(\.field))
         for missing in NotificationField.allCases where missing.applies(to: module) && !present.contains(missing) {
-            result.append(.init(field: missing, enabled: false))
+            result.append(.init(field: missing, enabled: missing == .interface))
         }
         return result
     }

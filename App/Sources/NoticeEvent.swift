@@ -147,7 +147,8 @@ enum NoticeEvent: String, CaseIterable, Identifiable {
             hostname: "scanner.example.net",
             processName: accepted && proto != .icmp ? (proto == .udp ? "mDNSResponder" : "sshd") : nil,
             pid: accepted && proto != .icmp ? 412 : nil, user: accepted && proto != .icmp ? "root" : nil,
-            ipCategory: "Public", tcpFlags: proto == .tcp ? (self == .tcpScanProbe ? "NONE" : "SYN") : nil
+            ipCategory: "Public", tcpFlags: proto == .tcp ? (self == .tcpScanProbe ? "NONE" : "SYN") : nil,
+            interface: "en0"
         )
     }
 

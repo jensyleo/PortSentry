@@ -563,6 +563,9 @@ final class AppModel {
         case .flags:
             guard let flags = event.tcpFlags else { return nil }
             return "TCP flags: \(flags)"
+        case .interface:
+            guard let name = event.interface else { return nil }
+            return "Interface: \(InterfaceNames.label(for: name))"
         }
     }
 
