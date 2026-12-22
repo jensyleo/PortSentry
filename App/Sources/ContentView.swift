@@ -80,8 +80,6 @@ struct ContentView: View {
             case .json:
                 try model.exportJSON()?.write(to: url)
             }
-        } catch {
-            NSSound.beep()
-        }
+        } catch {}
     }
 }

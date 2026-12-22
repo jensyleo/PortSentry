@@ -471,7 +471,7 @@ final class AppModel {
         content.title = title(for: event)
         content.subtitle = subtitle(for: event)
         content.body = (bodyLines(for: event) + notes).joined(separator: "\n")
-        if config.soundEnabled { content.sound = .default }
+        content.sound = nil
 
         let identifier = event.id.uuidString
         let request = UNNotificationRequest(

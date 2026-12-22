@@ -139,9 +139,6 @@ struct SettingsView: View {
                     Picker("Style", selection: $model.alertStyle) {
                         ForEach(AlertStyle.allCases, id: \.self) { Text($0.label).tag($0) }
                     }
-                    if model.alertStyle == .system {
-                        Toggle("Sound", isOn: $model.config.soundEnabled)
-                    }
                     HStack {
                         Text(model.alertStyle == .banner
                              ? "Banners are drawn by Port Sentry; set their look in the Appearance tab."

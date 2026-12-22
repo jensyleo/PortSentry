@@ -53,12 +53,13 @@ final class AlertCenter {
             delivery: delivery
         )
         applyFirstRunSeverityStyles()
+        silenceEverything()
         observeAppearance()
         observeIcons()
     }
 
     /// Out of the box, warnings and critical alerts must not pass unnoticed: an orange or red
-    /// outline and a sound of their own, and critical ones stay until closed. Applied once;
+    /// outline, and critical ones stay until closed. Applied once;
     /// afterwards Settings ▸ Appearance ▸ Banner styles owns them (Reset there restores the
     /// plain look, which is then the user's choice).
     private func applyFirstRunSeverityStyles() {
@@ -67,9 +68,23 @@ final class AlertCenter {
         UserDefaults.standard.set(true, forKey: key)
         guard appearance.appearance.severityStyles.isEmpty else { return }
         appearance.appearance.severityStyles = [
-            .attention: BannerSeverityStyle(accent: [0.95, 0.6, 0.1], sound: .sosumi),
-            .critical: BannerSeverityStyle(accent: [0.85, 0.15, 0.15], sound: .basso, staysUntilDismissed: true),
+            .attention: BannerSeverityStyle(accent: [0.95, 0.6, 0.1], sound: BannerSound.none),
+            .critical: BannerSeverityStyle(accent: [0.85, 0.15, 0.15], sound: BannerSound.none, staysUntilDismissed: true),
         ]
+    }
+
+    /// Port Sentry makes no sound. Once, clears every sound an earlier version or the user
+    /// had set (shared, per module and per severity); Settings ▸ Appearance can still pick one.
+    private func silenceEverything() {
+        let key = "PortSentry.Appearance.soundsRemoved"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        UserDefaults.standard.set(true, forKey: key)
+        appearance.appearance.sound = .none
+        appearance.appearance.moduleSounds = [:]
+        for (severity, style) in appearance.appearance.severityStyles {
+            var quiet = style; quiet.sound = BannerSound.none
+            appearance.appearance.severityStyles[severity] = quiet
+        }
     }
 
     /// Presents one alert. Returns nothing: suppression (duplicates, quiet

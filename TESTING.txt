@@ -311,7 +311,7 @@ S. Table colors
  S15. Send ICMP type 3 or 11 (nping --icmp --icmp-type 3): the notification and the sidebar show the violet icon with a gray "i" badge; a ping with stealth mode on shows the violet one with gray dots.
  S15b. Settings > Notifications > Simulate: every state keeps its protocol color (TCP blue, UDP teal, ICMP violet) with a different corner badge; Port Scan, Flood and Blocked show an orange shield.
  S16. Settings > Appearance > Test: banner appears; Banner styles lists Needs attention (orange, Sosumi) and Critical (red, Basso, stays until closed) already set on a fresh profile.
- S17. A scan probe (nmap -sN from the other Mac) produces an orange-outlined banner with a sound.
+ S17. A scan probe (nmap -sN from the other Mac) produces an orange-outlined banner, with no sound.
  S18. Click a banner: the window comes forward with that row selected and the sidebar open.
  S19. Settings > History lists the banners shown; the slider prunes by age; switching it off empties it; Clear History asks first.
  S20. Settings > Notifications: TCP/UDP/ICMP list with a switch each; the Notifications tab lists the module's notifications as checkboxes, Simulate shows a banner, fields can be toggled and reordered.
