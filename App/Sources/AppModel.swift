@@ -46,6 +46,7 @@ final class AppModel {
     /// Interfaces shown in Settings ▸ Capture: the ones that can be captured now, plus any
     /// the user chose that are not connected at the moment.
     private(set) var captureInterfaceRows: [CaptureInterface] = []
+    private(set) var primaryInterface: String?
 
     // Helper installation state
     private(set) var helperBusy = false
@@ -199,6 +200,7 @@ final class AppModel {
     }
 
     func refreshCaptureInterfaces() {
+        primaryInterface = NetworkInterface.primaryName()
         var rows = CaptureInterface.candidates()
         for name in config.captureSelection.names where !rows.contains(where: { $0.name == name }) {
             rows.append(CaptureInterface(name: name, addresses: []))
@@ -220,7 +222,11 @@ final class AppModel {
         guard let status = captureStatus else { return isRunning ? "…" : "Stopped" }
         if status.capturing.contains(name) { return "Capturing" }
         if status.failed[name] != nil { return "Could not open" }
-        return config.captureSelection.mode == .selected && !config.captureSelection.names.contains(name) ? "Off" : "Waiting"
+        switch config.captureSelection.mode {
+        case .selected: return config.captureSelection.names.contains(name) ? "Waiting" : "Off"
+        case .defaultRoute: return name == primaryInterface ? "Waiting" : "Off"
+        case .automatic: return "Waiting"
+        }
     }
 
     func captureStateColor(of name: String) -> Color {

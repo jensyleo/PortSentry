@@ -68,7 +68,7 @@ enum HelpLibrary {
                 .init(term: "Source", detail: "The remote address and port (just the address for ICMP)."),
                 .init(term: "Destination IP / Dst port", detail: "This Mac and the targeted port (a dash for ICMP)."),
                 .init(term: "Proto", detail: "TCP, UDP or ICMP."),
-                .init(term: "Interface", detail: "The network interface the packet arrived on, e.g. en0 (Wi-Fi). Port Sentry captures on every interface that has an address (Settings ▸ Capture ▸ Interfaces lists them and can limit the choice), so this tells Wi-Fi, an Ethernet adapter and a VPN apart. Rows recorded before this column existed show a dash."),
+                .init(term: "Interface", detail: "The network interface the packet arrived on, e.g. en0 (Wi-Fi). Port Sentry captures on every interface that has an address (Settings ▸ General ▸ Network interfaces lists them and can limit the choice to the default route or to ones you tick), so this tells Wi-Fi, an Ethernet adapter and a VPN apart. Rows recorded before this column existed show a dash."),
                 .init(term: "Flags", detail: "The TCP flags of the captured packet (SYN, FIN+PSH+URG…). Dash for UDP and ICMP."),
                 .init(term: "ICMP type", detail: "For ICMP, the type number and name, e.g. \"8 · ICMP echo request (ping)\"."),
                 .init(term: "Service", detail: "The service usually found on the destination port."),

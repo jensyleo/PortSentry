@@ -129,7 +129,7 @@ discovery chatter (mDNS, SSDP…) can be ignored — broadcast and multicast sep
 when this Mac sends an ICMP "port unreachable", and *No response* otherwise.
 More datagrams of the same stream within 30 s add no extra rows.
 
-**Interfaces:** capture runs on every interface that has an address — Wi-Fi, Ethernet, USB or Thunderbolt adapters, VPN tunnels — and follows them as they come and go; **Settings ▸ Capture ▸ Interfaces** shows each one's state and can limit capture to the ones you choose. The Interface column and the notifications say where a packet arrived.
+**Interfaces:** capture runs on every interface that has an address — Wi-Fi, Ethernet, USB or Thunderbolt adapters, VPN tunnels — and follows them as they come and go; **Settings ▸ General ▸ Network interfaces** shows each one's state and can limit capture to the ones you choose. The Interface column and the notifications say where a packet arrived.
 
 **ICMP:** every message is seen and **Settings ▸ Capture ▸ ICMP types to record** picks which kinds are kept: echo request (ping), echo reply, timestamp, information and address-mask requests, destination unreachable, time exceeded, redirect, router discovery, IPv6 neighbor discovery and any other type. Requests aimed at this Mac are on by default; a ping is *Accepted* when this Mac sends the echo reply and *No response* otherwise (firewall drop or stealth mode; macOS never answers timestamp or address-mask requests). The other kinds are informational and are recorded as they arrive. ICMP has no port, so it is never *Rejected*.
 

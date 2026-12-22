@@ -6,7 +6,7 @@ implemented in 1.x unless stated. Order = suggested order of work.
 
 0. Done in 1.4.0
    - Capture on every active interface (Wi-Fi, Ethernet, USB / Thunderbolt adapters,
-     VPN tunnels), followed as they come and go; choose them in Settings > Capture.
+     VPN tunnels), followed as they come and go; choose them in Settings > General.
 
 1. IPv4 fragments (correctness)
    The parser ignores the fragment offset. A non-first fragment is read as if its payload

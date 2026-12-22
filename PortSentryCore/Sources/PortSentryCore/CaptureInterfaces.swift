@@ -75,7 +75,9 @@ public struct CaptureInterface: Sendable, Equatable, Identifiable, Codable {
 
 /// Which interfaces to capture on.
 public struct CaptureSelection: Sendable, Codable, Equatable {
-    public enum Mode: String, Sendable, Codable { case automatic, selected }
+    /// `defaultRoute`: only the interface the Mac reaches the Internet through.
+    /// `automatic`: every interface that has an address. `selected`: the user's list.
+    public enum Mode: String, Sendable, Codable { case automatic, selected, defaultRoute }
     public var mode: Mode
     public var names: [String]
 
@@ -87,8 +89,11 @@ public struct CaptureSelection: Sendable, Codable, Equatable {
     public static let automatic = CaptureSelection()
 
     /// The interface names to capture on, given what exists now.
-    public func resolve(available: [CaptureInterface]) -> [String] {
+    public func resolve(available: [CaptureInterface], primary: String? = nil) -> [String] {
         switch mode {
+        case .defaultRoute:
+            guard let primary, available.contains(where: { $0.name == primary }) else { return [] }
+            return [primary]
         case .automatic:
             return available.filter { CaptureInterface.isCandidate(name: $0.name, addresses: $0.addresses) }.map(\.name)
         case .selected:

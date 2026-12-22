@@ -1,5 +1,6 @@
 import Foundation
 import OSLog
+import SystemConfiguration
 
 /// Runs one BPF capture per interface and merges them into a single stream. Every few
 /// seconds it compares the interfaces that should be captured (all the active ones, or the
@@ -45,8 +46,34 @@ public final class CaptureSupervisor: @unchecked Sendable {
             }
             thread.name = "com.jensyleo.portsentry.supervisor"
             thread.start()
+            startWatchingSystem()
             continuation.onTermination = { [weak self] _ in self?.stop() }
         }
+    }
+
+    /// Wakes the reconcile as soon as the system says a link or the primary interface
+    /// changed, instead of waiting for the next poll (which stays as the backstop).
+    private func startWatchingSystem() {
+        let thread = Thread { [weak self] in
+            guard let self else { return }
+            var context = SCDynamicStoreContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(),
+                                                retain: nil, release: nil, copyDescription: nil)
+            guard let store = SCDynamicStoreCreate(nil, "com.jensyleo.portsentry.watch" as CFString, { _, _, info in
+                guard let info else { return }
+                Unmanaged<CaptureSupervisor>.fromOpaque(info).takeUnretainedValue().reconcile()
+            }, &context) else { return }
+            SCDynamicStoreSetNotificationKeys(
+                store,
+                ["State:/Network/Global/IPv4", "State:/Network/Global/IPv6"] as CFArray,
+                ["State:/Network/Interface/[^/]+/(Link|IPv4|IPv6)"] as CFArray)
+            guard let source = SCDynamicStoreCreateRunLoopSource(nil, store, 0) else { return }
+            CFRunLoopAddSource(CFRunLoopGetCurrent(), source, .defaultMode)
+            while !self.lock.withLock({ self.stopped }) {
+                CFRunLoopRunInMode(.defaultMode, 2, false)
+            }
+        }
+        thread.name = "com.jensyleo.portsentry.supervisor.watch"
+        thread.start()
     }
 
     public func setSelection(_ new: CaptureSelection) {
@@ -79,7 +106,7 @@ public final class CaptureSupervisor: @unchecked Sendable {
         let (sel, isStopped) = lock.withLock { (selection, stopped) }
         guard !isStopped else { return }
         let available = CaptureInterface.current()
-        let wanted = Set(sel.resolve(available: available))
+        let wanted = Set(sel.resolve(available: available, primary: NetworkInterface.primaryName()))
         let signatures = Dictionary(uniqueKeysWithValues: available.map { ($0.name, $0.addresses.sorted().joined(separator: ",")) })
 
         // Stop what is no longer wanted, has vanished, or whose addresses changed.

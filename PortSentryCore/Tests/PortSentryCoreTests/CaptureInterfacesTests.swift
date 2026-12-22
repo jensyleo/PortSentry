@@ -53,3 +53,15 @@ struct CaptureInterfacesTests {
         #expect(!ControlMessage.looksLikeControl(try enc.encode(event)))
     }
 }
+
+@Suite("Capture selection: default route")
+struct DefaultRouteSelectionTests {
+    @Test func defaultRouteCapturesOnlyThePrimaryInterface() {
+        let all = [CaptureInterface(name: "en0", addresses: ["10.0.0.5"]),
+                   CaptureInterface(name: "en4", addresses: ["192.168.9.2"])]
+        let sel = CaptureSelection(mode: .defaultRoute)
+        #expect(sel.resolve(available: all, primary: "en4") == ["en4"])
+        #expect(sel.resolve(available: all, primary: nil).isEmpty)
+        #expect(sel.resolve(available: all, primary: "en9").isEmpty)
+    }
+}

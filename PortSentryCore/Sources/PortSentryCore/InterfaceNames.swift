@@ -18,7 +18,8 @@ public enum InterfaceNames {
                     break
                 }
             }
-            let text = display.map { "\(bsdName) (\($0))" } ?? bsdName
+            let vpn = ["utun", "ppp", "ipsec"].contains { bsdName.hasPrefix($0) }
+            let text = (display ?? (vpn ? "VPN" : nil)).map { "\(bsdName) (\($0))" } ?? bsdName
             cache[bsdName] = text
             return text
         }

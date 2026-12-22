@@ -1,5 +1,6 @@
 import Foundation
 import Darwin
+import SystemConfiguration
 
 /// Utilities to discover the default network interface and the local IPs.
 public enum NetworkInterface {
@@ -7,6 +8,21 @@ public enum NetworkInterface {
     /// Name of the default-route interface (e.g. "en0").
     /// Returns "en0" if it cannot be determined.
     public static func defaultName() -> String {
+        primaryName() ?? routeDefaultName()
+    }
+
+    /// The primary interface as the system itself reports it (`State:/Network/Global/IPv4`,
+    /// then IPv6), without spawning a process. Nil when the Mac has no default route.
+    public static func primaryName() -> String? {
+        guard let store = SCDynamicStoreCreate(nil, "com.jensyleo.portsentry.primary" as CFString, nil, nil) else { return nil }
+        for key in ["State:/Network/Global/IPv4", "State:/Network/Global/IPv6"] {
+            if let dict = SCDynamicStoreCopyValue(store, key as CFString) as? [String: Any],
+               let name = dict["PrimaryInterface"] as? String, !name.isEmpty { return name }
+        }
+        return nil
+    }
+
+    private static func routeDefaultName() -> String {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/sbin/route")
         process.arguments = ["-n", "get", "default"]

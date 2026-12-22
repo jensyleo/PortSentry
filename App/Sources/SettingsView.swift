@@ -32,6 +32,35 @@ struct SettingsView: View {
                     Text("In menu-bar or no-icon mode, closing the window keeps Port Sentry running in the background; reopen it from the menu-bar item (if any) or by launching the app again. With No icon there is neither a Dock icon nor a menu-bar item.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
+                Section("Network interfaces") {
+                    Picker("Capture on", selection: $model.config.captureSelection.mode) {
+                        Text("The default route (the one used for the Internet)").tag(CaptureSelection.Mode.defaultRoute)
+                        Text("Every interface Port Sentry detects (recommended)").tag(CaptureSelection.Mode.automatic)
+                        Text("Only the ones I choose").tag(CaptureSelection.Mode.selected)
+                    }
+                    ForEach(model.captureInterfaceRows) { row in
+                        HStack {
+                            if model.config.captureSelection.mode == .selected {
+                                Toggle("", isOn: model.interfaceBinding(row.name)).labelsHidden()
+                            }
+                            VStack(alignment: .leading, spacing: 1) {
+                                HStack(spacing: 6) {
+                                    Text(InterfaceNames.label(for: row.name))
+                                    if row.name == model.primaryInterface {
+                                        Text("Default route").font(.caption2).padding(.horizontal, 5).padding(.vertical, 1)
+                                            .background(.blue.opacity(0.2), in: Capsule())
+                                    }
+                                }
+                                Text(row.addresses.isEmpty ? "Not connected" : row.addresses.prefix(2).joined(separator: " · "))
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Text(model.captureState(of: row.name)).font(.caption).foregroundStyle(model.captureStateColor(of: row.name))
+                        }
+                    }
+                    Text("Port Sentry lists the interfaces that have an address — Wi-Fi, Ethernet, USB or Thunderbolt adapters, VPN tunnels — and follows them as they come and go. Interfaces with no address, or only a link-local one, carry nothing aimed at this Mac and are left out. Needs the helper updated.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 Section("Uninstall") {
                     HStack {
                         Button("Uninstall App and Helper…", role: .destructive) {
@@ -50,6 +79,7 @@ struct SettingsView: View {
                 }
             }
             .formStyle(.grouped)
+            .onAppear { model.refreshCaptureInterfaces() }
             .tabItem { Label("General", systemImage: "gearshape") }
             .tag("general")
 
@@ -87,28 +117,6 @@ struct SettingsView: View {
                         Text(message).font(.caption).foregroundStyle(.secondary)
                     }
                     Text("Capture is performed by a privileged daemon (portsentryd) so that only PortSentry sees the traffic. Installing asks once for your administrator password; afterwards the app connects automatically, even after a reboot.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                Section("Interfaces") {
-                    Picker("Capture on", selection: $model.config.captureSelection.mode) {
-                        Text("Every active interface (recommended)").tag(CaptureSelection.Mode.automatic)
-                        Text("Only the ones I choose").tag(CaptureSelection.Mode.selected)
-                    }
-                    ForEach(model.captureInterfaceRows) { row in
-                        HStack {
-                            if model.config.captureSelection.mode == .selected {
-                                Toggle("", isOn: model.interfaceBinding(row.name)).labelsHidden()
-                            }
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(InterfaceNames.label(for: row.name))
-                                Text(row.addresses.isEmpty ? "No address" : row.addresses.prefix(2).joined(separator: " · "))
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Text(model.captureState(of: row.name)).font(.caption).foregroundStyle(model.captureStateColor(of: row.name))
-                        }
-                    }
-                    Text("Port Sentry listens on every interface that has an address — Wi-Fi, Ethernet, USB or Thunderbolt adapters, VPN tunnels — and follows them as they come and go. Interfaces with no address, or only a link-local one, carry nothing aimed at this Mac and are left out. Needs the helper updated once.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Section {
