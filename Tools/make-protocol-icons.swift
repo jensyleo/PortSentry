@@ -109,6 +109,14 @@ func icmpGlyph(_ v: Int, _ w: CGFloat) {
         st(NSBezierPath(ovalIn: NSRect(x: c.x - 84, y: c.y - 84, width: 168, height: 168)), 20)
         ln([NSPoint(x: 256, y: 270), NSPoint(x: 256, y: 232)], 24)
         W.setFill(); disc(NSPoint(x: 256, y: 336), 14).fill()
+    case 10: // sonar ping: a source and the pulses it sends out (the same picture as the module's symbol)
+        let o = NSPoint(x: 196, y: 290)
+        W.setFill(); disc(o, 24).fill()
+        for r in [72.0, 124.0, 176.0] {
+            let a = NSBezierPath()
+            a.appendArc(withCenter: o, radius: CGFloat(r), startAngle: -46, endAngle: 46)
+            st(a, 22)
+        }
     default: // 0: message bubble with a gear
         let b = NSBezierPath(roundedRect: NSRect(x: 160, y: 232, width: 192, height: 108), xRadius: 30, yRadius: 30)
         st(b, 16)
@@ -163,7 +171,7 @@ func glyph(_ proto: String) {
             line([NSPoint(x: 150 + CGFloat(i) * 14, y: CGFloat(y)), NSPoint(x: 196 + CGFloat(i) * 14, y: CGFloat(y) - 14)], width: 14).stroke()
         }
     default: // ICMP = Internet CONTROL Message Protocol
-        icmpGlyph(Int(ProcessInfo.processInfo.environment["ICMP_VARIANT"] ?? "7") ?? 0, w)
+        icmpGlyph(Int(ProcessInfo.processInfo.environment["ICMP_VARIANT"] ?? "10") ?? 0, w)
     }
 }
 
