@@ -39,11 +39,13 @@ targets:
           cp -f ".build/release/portsentryd" "$RES/portsentryd"
     scheme:
       buildImplicitDependencies: true
+      testTargets:
+        - PortSentryTests
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.jensyleo.portsentry
         PRODUCT_NAME: PortSentry
-        MARKETING_VERSION: "1.4.0"
+        MARKETING_VERSION: "1.4.1"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "6.0"
         MACOSX_DEPLOYMENT_TARGET: "26.0"
@@ -62,3 +64,22 @@ targets:
         # Agent app: the AppDelegate switches the activation policy at runtime so
         # the icon can live in the Dock, the menu bar, or both.
         INFOPLIST_KEY_LSUIElement: YES
+
+  PortSentryTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: App/Tests
+    dependencies:
+      - target: PortSentry
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.jensyleo.portsentry.tests
+        SWIFT_VERSION: "6.0"
+        MACOSX_DEPLOYMENT_TARGET: "26.0"
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+        DEVELOPMENT_TEAM: ""
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/PortSentry.app/Contents/MacOS/PortSentry"
+        BUNDLE_LOADER: "$(TEST_HOST)"

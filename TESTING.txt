@@ -335,3 +335,11 @@ S. Table colors
  I7. General > Network interfaces > "The default route": only the primary interface (marked Default route) says Capturing, the others Off; switch Wi-Fi off with Ethernet plugged: capture follows the new primary within seconds.
  C1. Settings > Notifications > Simulate: Accepted banner has a green outline, Rejected red, No response gray, Scan Probe orange.
  C2. Settings > Appearance > Banner styles: change the colour of "Connected" (accepted) or switch it off: the next accepted banner follows it.
+
+AUTOMATED AND LIVE TEST SUITE (see README, "Testing")
+ A1. Scripts/run-tests.sh               core tests + app unit tests (+ --release: build and version check).
+ L1-L10. From ANOTHER Mac: Scripts/live-traffic.sh <this-mac-ip> [open] [closed] [closed-udp]
+         Then on this Mac: Scripts/verify-live.sh <other-mac-ip> <start-epoch printed by the first script>
+   L1 TCP accepted   L2 TCP rejected   L3-L5 scan probes NULL/FIN/XMAS   L6 UDP rejected
+   L7 ICMP ping      L8 ICMP informational (type 3)
+   L9 port scan, L10 flood: need the detection engine, which is not wired in 1.4.0 (SKIP).

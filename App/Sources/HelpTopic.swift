@@ -97,15 +97,15 @@ enum HelpLibrary {
                 .init(term: "No response (gray)", detail: "This Mac stayed silent: nothing was sent back within 1.5 seconds for TCP and 2 seconds for UDP and ICMP. Typical of stealth mode or a firewall drop; for UDP it can also mean nobody listens. macOS never answers ICMP timestamp or address-mask requests, so those always end here."),
                 .init(term: "Attempt", detail: "The packet arrived and no answer is expected or known: informational ICMP (errors, redirects, router and neighbor discovery) and rows saved before states existed."),
                 .init(term: "Scan probe (orange)", detail: "A TCP packet with flags no real connection uses: NULL (no flags), FIN, XMAS (FIN+PSH+URG) or SYN+FIN. Raised as a warning."),
-                .init(term: "Port Scan (orange)", detail: "One address touched many different ports in a short time. Settings ▸ Alerts sets how many ports and over how long."),
-                .init(term: "Flood (orange)", detail: "Too many attempts per second. Settings ▸ Alerts sets the threshold."),
-                .init(term: "Blocked (orange)", detail: "The macOS application firewall dropped the connection before any app saw it. Read from the firewall log."),
+                .init(term: "Port Scan (orange)", detail: "One address touched many different ports in a short time. Settings ▸ Alerts sets how many ports and over how long. Not active yet: only Simulate shows it."),
+                .init(term: "Flood (orange)", detail: "Too many attempts per second. Settings ▸ Alerts sets the threshold. Not active yet: only Simulate shows it."),
+                .init(term: "Blocked (orange)", detail: "The macOS application firewall dropped the connection before any app saw it. Read from the firewall log. Not active yet: only Simulate shows it."),
             ]),
             HelpSection(heading: "Notifications, by module", rows: [
                 .init(term: "TCP", detail: "Connection Accepted, Connection Rejected, No Response and Scan Probe — the four outcomes of an inbound SYN."),
                 .init(term: "UDP", detail: "Connection Accepted, Connection Rejected and No Response — the outcomes of an inbound datagram. More datagrams of the same stream within 30 seconds add no extra rows."),
                 .init(term: "ICMP", detail: "Ping Answered (this Mac sent the echo reply), Ping Unanswered (a request — ping, timestamp, information or address mask — got no answer) and ICMP Message (informational: errors, redirects, discovery chatter; nothing was asked of this Mac). Which ICMP types can notify is chosen in the ICMP module and in Settings ▸ Capture (the same list)."),
-                .init(term: "Detections", detail: "Port Scan, Connection Flood and Blocked by the Firewall — patterns found across many packets rather than answers to one."),
+                .init(term: "Detections", detail: "Port Scan, Connection Flood and Blocked by the Firewall — patterns found across many packets rather than answers to one. They are not connected to live traffic yet: only Simulate and Preview show them."),
             ]),
             HelpSection(paragraphs: [
                 "A repeated attempt (the same remote address and port) is folded into one row while its answer is pending. Turning a notification off only silences its banner; the row is still recorded in the table.",
@@ -136,6 +136,52 @@ enum HelpLibrary {
             ]),
             HelpSection(heading: "Ignored IPs", paragraphs: [
                 "Settings ▸ Capture ▸ Ignored IPs suppresses events from IPs you don't want to hear about — supports an exact IP, a wildcard (192.168.1.*), or a range (192.168.1.10-192.168.1.50, or the last-octet shorthand 192.168.1.10-50).",
+            ]),
+        ]),
+        HelpTopic(id: "testing", title: "Testing with traffic", symbol: "checklist", sections: [
+            HelpSection(paragraphs: [
+                "This page teaches you to check that Port Sentry sees and reports every kind of inbound traffic. You will send a small packet from a second computer and watch what appears in the table and in the banner. Nothing here changes your Mac.",
+            ]),
+            HelpSection(heading: "Before you start", rows: [
+                HelpSection.Row(term: "A second computer", detail: "A Mac or Linux machine on the same network. A Mac never captures its own traffic, so tests sent from itself show nothing.", note: "Required"),
+                HelpSection.Row(term: "This Mac's IP address", detail: "Find it in System Settings > Network. In the commands below, replace <ip> with it.", note: "Required"),
+                HelpSection.Row(term: "Helper and monitoring", detail: "Settings > Capture must say the helper is installed, and the toolbar must show the monitor as running.", note: "Required"),
+                HelpSection.Row(term: "nmap and nping", detail: "On the second Mac run: brew install nmap. They send the special packets (scans, odd ICMP types).", note: "For scans and ICMP"),
+            ]),
+            HelpSection(heading: "How to read each test", paragraphs: [
+                "Every test below has three parts: what it simulates, the command you type on the second computer, and what Port Sentry should show. A new row appears in the table within a second or two, and a banner appears if notifications are on for that module. If you see nothing, go to \"If a test shows nothing\" at the end.",
+                "Colors tell you the result at a glance: the icon background is the protocol (blue TCP, teal UDP, violet ICMP), and the badge or outline is the state (green accepted, red rejected, gray no response or information, orange warning).",
+            ]),
+            HelpSection(heading: "1. TCP", rows: [
+                HelpSection.Row(term: "Accepted connection", detail: "Simulates someone reaching a service you run. First, on THIS Mac, open a listener: nc -l 8000. Then, on the second computer: nc -z <ip> 8000. Expect a green check, green outline.", note: "Start here"),
+                HelpSection.Row(term: "Rejected connection", detail: "Simulates someone knocking on a closed port. On the second computer: nc -z <ip> 8999. Nobody listens on 8999, so the Mac refuses. Expect a red cross, red outline."),
+                HelpSection.Row(term: "No response", detail: "Simulates a Mac that stays silent. Turn on Stealth mode (System Settings > Network > Firewall > Options), then on the second computer: nc -z -w 3 <ip> 8999. Expect gray dots, gray outline. Turn Stealth mode off afterwards.", note: "Needs a setting"),
+                HelpSection.Row(term: "Scan probes (NULL, FIN, XMAS)", detail: "Simulates an attacker mapping your ports with unusual packets. On the second computer: sudo nmap -sN -p 20-30 -Pn <ip> (then -sF, then -sX). Expect an orange exclamation mark and an orange outline, one row per probe.", note: "Needs nmap"),
+                HelpSection.Row(term: "Full scans", detail: "Simulates a port sweep. On the second computer: nmap -sT -p 1-1024 <ip> and sudo nmap -sS -p 1-1024 <ip>. Expect many rows, mostly rejected; the banners are limited by the burst guard so they do not flood the screen.", note: "Many rows"),
+            ]),
+            HelpSection(heading: "2. UDP", rows: [
+                HelpSection.Row(term: "Accepted", detail: "On THIS Mac open a UDP listener: nc -u -l 9000. On the second computer: echo hi | nc -u -w 2 <ip> 9000. Expect a green check on a teal icon."),
+                HelpSection.Row(term: "Rejected", detail: "On the second computer: echo hi | nc -u -w 2 <ip> 9998 (closed port). The Mac answers that the port is unreachable. Expect a red cross on teal."),
+                HelpSection.Row(term: "No response", detail: "Stealth mode on, then echo hi | nc -u -w 2 <ip> 9998. Expect gray dots on teal.", note: "Needs a setting"),
+            ]),
+            HelpSection(heading: "3. ICMP", paragraphs: [
+                "ICMP carries control messages such as ping. Each type has its own name in the Details column. The commands use nping; the number is the ICMP type.",
+            ], rows: [
+                HelpSection.Row(term: "Ping (echo request, type 8)", detail: "ping -c 2 <ip>. Expect a violet icon; answered, or gray dots if Stealth mode is on."),
+                HelpSection.Row(term: "Timestamp, information, address mask (13, 15, 17)", detail: "sudo nping --icmp --icmp-type 13 -c 1 <ip> (then 15, then 17). Scanners use these to fingerprint a Mac; macOS does not answer. Expect a violet icon with a gray i badge."),
+                HelpSection.Row(term: "Destination unreachable, time exceeded, redirect, router (3, 11, 5, 10)", detail: "sudo nping --icmp --icmp-type 3 -c 1 <ip> (then 11, 5, 10). Expect the same violet icon with a gray i badge and the type's name in Details."),
+                HelpSection.Row(term: "IPv6", detail: "ping6 <ipv6-address> and sudo nping -6 --icmp --icmp-type 128 <ipv6-address>. Expect the same icons with IPv6 addresses. Neighbor discovery appears by itself on any IPv6 network."),
+            ]),
+            HelpSection(heading: "Everything in one go", paragraphs: [
+                "If you have the source repository, two scripts run the whole list for you. On the second computer: Scripts/live-traffic.sh <ip>. It runs scenarios T01 to T16 with a pause between each and prints a start time. Then, on this Mac: Scripts/verify-live.sh <second-computer-ip> <start-time>. It prints PASS, FAIL or SKIP for every scenario. Scripts/run-tests.sh runs the automatic tests of the app itself.",
+            ]),
+            HelpSection(heading: "If a test shows nothing", rows: [
+                HelpSection.Row(term: "The row never appears", detail: "Check that the helper is installed and monitoring is on, that the second computer can reach <ip> (try ping), and that Settings > Capture is not ignoring that source or hiding broadcast or private traffic."),
+                HelpSection.Row(term: "The row appears but no banner", detail: "The module may be off or silenced in Settings > Notifications, the repeat cooldown (3 seconds) may be holding it back, or the burst guard may have limited the banners. The table always records it."),
+                HelpSection.Row(term: "Rows show the wrong interface", detail: "Settings > General > Network interfaces chooses which interfaces are captured. Add the one your second computer uses."),
+            ]),
+            HelpSection(heading: "What is not detected yet", paragraphs: [
+                "ACK, Window and Maimon scans, IPv4 fragments, IPv6 extension headers, ARP and other IP protocols are not captured yet, so tests for them will show nothing. Port Scan and Connection Flood detections only appear with the Simulate button for now.",
             ]),
         ]),
         HelpTopic(id: "icon-window", title: "Icon & window", symbol: "menubar.rectangle", sections: [

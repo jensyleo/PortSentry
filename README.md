@@ -76,9 +76,9 @@ A row's **State** says what happened to the packet; a banner's notification says
 | **No response** | TCP, UDP, ICMP | This Mac stayed silent. | Nothing was sent back: 1.5 s for TCP, 2 s for UDP and ICMP. Typical of the firewall's stealth mode or a dropped packet; for UDP also "nobody listens". macOS never answers ICMP timestamp or address-mask requests, so those always end here. |
 | **Attempt** | TCP, ICMP | The packet arrived and no answer is expected or known. | Informational ICMP (errors, redirects, discovery) and rows saved before states existed. |
 | **Scan probe** | TCP | A packet with flags no real connection uses: NULL (no flags), FIN, XMAS (FIN+PSH+URG), SYN+FIN. | Recognised from the TCP flags. Raised as a warning (orange). |
-| **Port Scan** | any | One address touched many different ports in a short time. | A detection over many packets; Settings ▸ Alerts sets the number of ports and the window. |
-| **Flood** | any | Too many attempts per second. | A detection over many packets; Settings ▸ Alerts sets the threshold. |
-| **Blocked** | any | The macOS application firewall dropped the connection before any app saw it. | Read from the firewall log. |
+| **Port Scan** | any | One address touched many different ports in a short time. | A detection over many packets; Settings ▸ Alerts sets the number of ports and the window. **Not active yet: only Simulate shows it.** |
+| **Flood** | any | Too many attempts per second. | A detection over many packets; Settings ▸ Alerts sets the threshold. **Not active yet: only Simulate shows it.** |
+| **Blocked** | any | The macOS application firewall dropped the connection before any app saw it. | Read from the firewall log. **Not active yet: only Simulate shows it.** |
 
 Each of those situations is a notification of its own, listed per module in Settings ▸ Notifications:
 
@@ -88,6 +88,8 @@ Each of those situations is a notification of its own, listed per module in Sett
 | UDP | Connection Accepted, Connection Rejected, No Response |
 | ICMP | Ping Answered (Accepted), Ping Unanswered (No response), ICMP Message (informational: errors, redirects, router and neighbor discovery) |
 | Detections | Port Scan, Connection Flood, Blocked by the Firewall |
+
+The three Detections are not connected to live traffic yet (planned for 2.0): their settings and icons exist, and only **Simulate** and **Preview** show them.
 
 ### Notification model
 
@@ -197,14 +199,6 @@ the Mac App Store**.
 
 ## Build & test
 
-Core (headless, no Xcode needed):
-
-```bash
-cd PortSentryCore
-swift test                 # 59 tests: parser · IPC round-trip · detection · honeypot ·
-                            # enrichment (service/IP category) · IP matcher
-```
-
 App (SwiftUI):
 
 ```bash
@@ -212,6 +206,68 @@ xcodegen generate          # brew install xcodegen  (only if project.yml was edi
 xcodebuild -project PortSentry.xcodeproj -scheme PortSentry -configuration Debug build
 # or just open PortSentry.xcodeproj in Xcode and Run.
 ```
+
+## Testing
+
+Port Sentry has three layers of tests. The first two are automatic; the third needs a second
+machine because a Mac never captures its own traffic.
+
+| Layer | What it covers | How to run |
+|---|---|---|
+| **Core tests** (`PortSentryCore/Tests`, Swift Testing, 110+ tests) | Packet parser (TCP flags, scan probes, UDP request/reply heuristic, ICMP/ICMPv6, IPv4/IPv6), handshake and UDP/ICMP state tracker (accepted / rejected / no response), detection engine, IP classification and broadcast/multicast filters, ICMP kinds, configuration (including old saved settings), SQLite event store, exporter, IPC between daemon and app, capture-interface selection (candidates, default route, chosen list), notification rules and gate | `cd PortSentryCore && swift test` |
+| **App tests** (`App/Tests`, target `PortSentryTests`) | The notification model: every notification maps back from its sample, has text and its own icon asset, profiles select the documented sets, outline colour per state, which fields each module can show and how saved field lists are merged | `xcodebuild -project PortSentry.xcodeproj -scheme PortSentry test` |
+| **Live traffic** (`Scripts/live-traffic.sh` + `verify-live.sh`) | The whole chain with real packets: accepted and rejected TCP, NULL / FIN / XMAS scan probes, rejected UDP, ping, informational ICMP | see below |
+
+Everything automatic in one go (quits and relaunches a running Port Sentry, because the app
+tests use the app as host and only one instance may run):
+
+```bash
+Scripts/run-tests.sh                 # core + app tests
+Scripts/run-tests.sh --release       # also a Release build, version = project.yml, CHANGELOG entry
+Scripts/run-tests.sh --core-only     # headless, no Xcode needed
+```
+
+**Live traffic.** On the Mac running Port Sentry (helper installed, monitoring on) start a
+listener, e.g. `nc -l 8000`. From **another Mac** on the same network (`brew install nmap`):
+
+```bash
+Scripts/live-traffic.sh <ip-of-the-Port-Sentry-Mac> [open-port] [closed-port] [closed-udp-port]
+# prints "start-epoch: N" and runs scenarios T01–T16 with a pause between them
+```
+
+Back on the Port Sentry Mac:
+
+```bash
+Scripts/verify-live.sh <ip-of-the-other-Mac> <start-epoch> [open-port] [closed-port] [closed-udp-port]
+# queries the event database and prints PASS / FAIL / SKIP for each scenario
+```
+
+### Traffic scenarios (TCP, UDP, ICMP)
+
+Replace `<ip>` with the address of the Mac running Port Sentry. The same list is in the app, under Help > *Testing with traffic*.
+
+| Scenario | How (from the other Mac) | Expected |
+|---|---|---|
+| TCP accepted | `On the Mac under test: nc -l 8000. From the other Mac: nc -z <ip> 8000` | Green check, green outline |
+| TCP rejected | `nc -z <ip> 8999 (a port nobody listens on)` | Red cross, red outline |
+| TCP no response | `Stealth mode on (System Settings > Network > Firewall > Options), then nc -z -w 3 <ip> 8999` | Gray dots, gray outline |
+| Scan probe NULL / FIN / XMAS | `sudo nmap -sN (or -sF, -sX) -p 20-30 -Pn <ip>` | Orange exclamation, orange outline |
+| Connect and SYN scans | `nmap -sT -p 1-1024 <ip> and sudo nmap -sS -p 1-1024 <ip>` | One row per port, accepted or rejected |
+| UDP rejected | `echo hi \| nc -u -w 2 <ip> 9998 (closed port)` | Red cross on teal |
+| UDP accepted | `On the Mac under test: nc -u -l 9000. From the other Mac: echo hi \| nc -u -w 2 <ip> 9000` | Green check on teal |
+| UDP no response | `Stealth mode on, then echo hi \| nc -u -w 2 <ip> 9998` | Gray dots on teal |
+| ICMP echo (ping) | `ping -c 2 <ip>` | Violet; answered, or no response with stealth mode |
+| ICMP timestamp, information, address mask | `sudo nping --icmp --icmp-type 13 (or 15, 17) -c 1 <ip>` | Violet with a gray i badge (macOS does not answer) |
+| ICMP unreachable, time exceeded, redirect, router | `sudo nping --icmp --icmp-type 3 (or 11, 5, 10) -c 1 <ip>` | Violet with a gray i badge |
+| IPv6 echo and neighbor discovery | `ping6 <ipv6> and sudo nping -6 --icmp --icmp-type 128 <ipv6>` | Same icons, IPv6 addresses |
+
+`live-traffic.sh` runs T01 to T16 (everything above except the stealth-mode and IPv6 variants, which need a system setting or an IPv6 address: run those by hand).
+
+The port-scan and flood scenarios (T09, T10) report SKIP: the detection engine is not part
+of the live pipeline yet (see `ROADMAP-2.0.txt`).
+
+`pscapture` (`swift run pscapture`, or `sudo .build/debug/pscapture --all`) prints what the
+capture sees, packet by packet, which helps when a live scenario does not show up.
 
 ## Install the capture helper (required, once)
 
@@ -295,9 +351,10 @@ including over the internet for public IPs.
 
 ## Manual test plan
 
-[`TESTING.txt`](TESTING.txt) lists the hands-on checks for Phase 1 (inbound TCP
-detection, things that must *not* be reported, notifications, filters, export,
-helper lifecycle and security spot checks).
+[`TESTING.txt`](TESTING.txt) lists the hands-on checks (inbound TCP / UDP / ICMP
+detection, things that must *not* be reported, notifications and icons, interfaces,
+filters, export, helper lifecycle and security spot checks), plus the numbering of the
+automated and live scenarios described under *Testing* above.
 
 ## Third-party
 

@@ -4,6 +4,18 @@ All notable changes to **PortSentry**. Format based on
 [Keep a Changelog](https://keepachangelog.com/); this project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.4.1] - 2026-12-22
+
+### Fixed
+- The menu bar did not accept clicks when the window was shown from the background (until switching to another app and back). The app now passes the focus through the Dock and takes it back.
+
+### Added
+- A test suite, documented in the README (*Testing*): core tests, app tests for the notification model, `Scripts/run-tests.sh`, and live-traffic scripts run from a second Mac (`Scripts/live-traffic.sh`, `Scripts/verify-live.sh`).
+- Help > *Testing with traffic*: a step-by-step guide to check every TCP, UDP and ICMP case, also listed in the README.
+
+### Changed
+- README and Help now say that Port Scan, Connection Flood and Blocked by the Firewall are not connected to live traffic yet.
+
 ## [1.4.0] - 2026-12-21
 
 ### Added

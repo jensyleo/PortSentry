@@ -49,6 +49,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         apply(model.iconMode)
         if model.iconMode.retreatsOnClose { NSApp.setActivationPolicy(.accessory) }
         Task { await model.bootstrap() }
+        // Launched into the regular policy while already active: the menu bar can ignore
+        // clicks until the app has really been re-activated.
+        if NSApp.activationPolicy() == .regular { activateReliably() }
         // The SwiftUI window is created at launch; keep it invisible (and out
         // of the way) until the user asks for it.
         hideLaunchWindow()
@@ -109,6 +112,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: - Window
 
+    /// Becomes the active app even right after leaving the background (accessory) mode.
+    /// macOS ignores an activation requested in the same turn as the switch to the regular
+    /// policy: the app's menu bar then appears but belongs to a non-active app, so its
+    /// menus do not open. Asking again a moment later, until it is active, fixes that.
+    private func activateReliably() {
+        func bringForward() {
+            NSApp.activate(ignoringOtherApps: true)
+            NSRunningApplication.current.activate(options: [.activateAllWindows])
+            if let window = NSApp.windows.first(where: { $0.title == "Port Sentry" }), window.isVisible {
+                window.makeKeyAndOrderFront(nil)
+            }
+        }
+        // Coming back from the background the system can consider the app active while
+        // its menu bar ignores clicks (⌘Tab away and back cured it). Reproduce that
+        // cycle: drop the focus for an instant, then take it back.
+        let cameFromBackground = !NSApp.isActive || NSApp.isHidden || mainWindow?.isKeyWindow != true
+        guard cameFromBackground else { bringForward(); return }
+        // The Dock has no windows, so nothing gets raised while it holds the focus.
+        if let dock = NSRunningApplication.runningApplications(
+            withBundleIdentifier: "com.apple.dock").first {
+            dock.activate()
+        } else {
+            NSApp.deactivate()
+        }
+        Task { @MainActor in
+            // After deactivating, "inactive" is true, so polling until it is active again is valid.
+            for _ in 0..<20 {
+                try? await Task.sleep(for: .milliseconds(100))
+                bringForward()
+                if NSApp.isActive { break }
+            }
+            try? await Task.sleep(for: .milliseconds(200))
+            bringForward()
+        }
+    }
+
     private var mainWindow: NSWindow? {
         NSApp.windows.first { $0.title == "Port Sentry" }
     }
@@ -133,7 +172,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         mainWindowShown = true
         NSApp.setActivationPolicy(.regular)   // so the window has focus and a menu
         NSApp.unhide(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        activateReliably()
         if let window = mainWindow {
             window.alphaValue = 1
             window.makeKeyAndOrderFront(nil)
@@ -193,7 +232,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc private func menuSettings() {
         NSApp.setActivationPolicy(.regular)
-        NSApp.activate(ignoringOtherApps: true)
+        activateReliably()
         if let open = model.openSettingsWindow {
             open()
         } else {
@@ -205,7 +244,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func menuHelp() { openAuxiliary("help") }
     private func openAuxiliary(_ id: String) {
         NSApp.setActivationPolicy(.regular)
-        NSApp.activate(ignoringOtherApps: true)
+        activateReliably()
         model.openAuxiliaryWindow?(id)
     }
     @objc private func menuUninstallApp() {
