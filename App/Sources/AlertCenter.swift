@@ -87,8 +87,7 @@ final class AlertCenter {
                        emphasis: IconBadge? = nil,
                        onInteraction: NotificationInteractionHandler? = nil) -> NotificationEvent {
         var icon: NotificationIcon = .symbol(event.defaultSymbol)
-        if event.artwork != nil, let data = NotificationKind.artworkData(accepted: event.accepted, proto: event.module.proto,
-                                                   informational: event.informational) {
+        if let data = event.artworkData {
             icon = .imageData(data)
         }
         // The badge only tells the banner how serious the news is, which drives the

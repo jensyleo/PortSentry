@@ -95,8 +95,12 @@ enum NoticeEvent: String, CaseIterable, Identifiable {
 
     /// The picture a notice has until somebody picks another.
     var artwork: NSImage? {
-        if module == .detections { return nil }
-        return NotificationKind.artwork(accepted: accepted, proto: module.proto, informational: informational)
+        NSImage(named: "Notice" + rawValue)
+    }
+
+    var artworkData: Data? {
+        guard let tiff = artwork?.tiffRepresentation else { return nil }
+        return NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:])
     }
 
     /// The event a live capture event belongs to.
