@@ -22,6 +22,12 @@ step "T05 scan probe XMAS";                      sudo nmap -sX -p "$CLOSED" -Pn 
 step "T06 UDP rejected (port $UDPCLOSED)";       echo hi | nc -u -w 2 "$TARGET" "$UDPCLOSED"
 step "T07 ICMP echo (ping)";                     ping -c 2 "$TARGET" >/dev/null
 step "T08 ICMP informational (type 3)";          sudo nping --icmp --icmp-type 3 -c 1 "$TARGET" >/dev/null
+step "T11 ICMP timestamp request (13)";       sudo nping --icmp --icmp-type 13 -c 1 "$TARGET" >/dev/null
+step "T12 ICMP information request (15)";     sudo nping --icmp --icmp-type 15 -c 1 "$TARGET" >/dev/null
+step "T13 ICMP address mask request (17)";    sudo nping --icmp --icmp-type 17 -c 1 "$TARGET" >/dev/null
+step "T14 ICMP time exceeded (11)";           sudo nping --icmp --icmp-type 11 -c 1 "$TARGET" >/dev/null
+step "T15 ICMP redirect (5)";                 sudo nping --icmp --icmp-type 5 -c 1 "$TARGET" >/dev/null
+step "T16 ICMP router solicitation (10)";     sudo nping --icmp --icmp-type 10 -c 1 "$TARGET" >/dev/null
 step "T09 port scan detection (ports 1-40)";     sudo nmap -sS -p 1-40 -Pn -T4 "$TARGET" >/dev/null
 step "T10 flood detection (60 SYNs at 120/s)";   sudo nping --tcp-connect --rate 120 -c 60 -p "$CLOSED" "$TARGET" >/dev/null
 echo "done. Port Sentry should now hold the rows listed in TESTING.txt (L1-L10)."

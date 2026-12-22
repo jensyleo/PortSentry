@@ -230,7 +230,7 @@ listener, e.g. `nc -l 8000`. From **another Mac** on the same network (`brew ins
 
 ```bash
 Scripts/live-traffic.sh <ip-of-the-Port-Sentry-Mac> [open-port] [closed-port] [closed-udp-port]
-# prints "start-epoch: N" and runs scenarios T01–T10 with a pause between them
+# prints "start-epoch: N" and runs scenarios T01–T16 with a pause between them
 ```
 
 Back on the Port Sentry Mac:
@@ -239,6 +239,27 @@ Back on the Port Sentry Mac:
 Scripts/verify-live.sh <ip-of-the-other-Mac> <start-epoch> [open-port] [closed-port] [closed-udp-port]
 # queries the event database and prints PASS / FAIL / SKIP for each scenario
 ```
+
+### Traffic scenarios (TCP, UDP, ICMP)
+
+Replace `<ip>` with the address of the Mac running Port Sentry. The same list is in the app, under Help > *Testing with traffic*.
+
+| Scenario | How (from the other Mac) | Expected |
+|---|---|---|
+| TCP accepted | `On the Mac under test: nc -l 8000. From the other Mac: nc -z <ip> 8000` | Green check, green outline |
+| TCP rejected | `nc -z <ip> 8999 (a port nobody listens on)` | Red cross, red outline |
+| TCP no response | `Stealth mode on (System Settings > Network > Firewall > Options), then nc -z -w 3 <ip> 8999` | Gray dots, gray outline |
+| Scan probe NULL / FIN / XMAS | `sudo nmap -sN (or -sF, -sX) -p 20-30 -Pn <ip>` | Orange exclamation, orange outline |
+| Connect and SYN scans | `nmap -sT -p 1-1024 <ip> and sudo nmap -sS -p 1-1024 <ip>` | One row per port, accepted or rejected |
+| UDP rejected | `echo hi \| nc -u -w 2 <ip> 9998 (closed port)` | Red cross on teal |
+| UDP accepted | `On the Mac under test: nc -u -l 9000. From the other Mac: echo hi \| nc -u -w 2 <ip> 9000` | Green check on teal |
+| UDP no response | `Stealth mode on, then echo hi \| nc -u -w 2 <ip> 9998` | Gray dots on teal |
+| ICMP echo (ping) | `ping -c 2 <ip>` | Violet; answered, or no response with stealth mode |
+| ICMP timestamp, information, address mask | `sudo nping --icmp --icmp-type 13 (or 15, 17) -c 1 <ip>` | Violet with a gray i badge (macOS does not answer) |
+| ICMP unreachable, time exceeded, redirect, router | `sudo nping --icmp --icmp-type 3 (or 11, 5, 10) -c 1 <ip>` | Violet with a gray i badge |
+| IPv6 echo and neighbor discovery | `ping6 <ipv6> and sudo nping -6 --icmp --icmp-type 128 <ipv6>` | Same icons, IPv6 addresses |
+
+`live-traffic.sh` runs T01 to T16 (everything above except the stealth-mode and IPv6 variants, which need a system setting or an IPv6 address: run those by hand).
 
 The port-scan and flood scenarios (T09, T10) report SKIP: the detection engine is not part
 of the live pipeline yet (see `ROADMAP-2.0.txt`).

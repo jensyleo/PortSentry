@@ -22,6 +22,12 @@ check "T05 scan probe XMAS"     "protocol='TCP' AND detail LIKE 'Scan probe: XMA
 check "T06 UDP rejected"        "protocol='UDP' AND action='Rejected' AND dst_port=$UDPCLOSED"
 check "T07 ICMP echo answered"  "protocol='ICMP' AND detail LIKE '%echo request%' AND action IN ('Accepted','No response')"
 check "T08 ICMP informational"  "protocol='ICMP' AND detail LIKE '%destination unreachable%'"
+check "T11 ICMP timestamp"      "protocol='ICMP' AND detail LIKE '%timestamp%'"
+check "T12 ICMP information"    "protocol='ICMP' AND detail LIKE '%information%'"
+check "T13 ICMP address mask"   "protocol='ICMP' AND detail LIKE '%mask%'"
+check "T14 ICMP time exceeded"  "protocol='ICMP' AND detail LIKE '%time exceeded%'"
+check "T15 ICMP redirect"       "protocol='ICMP' AND detail LIKE '%redirect%'"
+check "T16 ICMP router discovery" "protocol='ICMP' AND detail LIKE '%router%'"
 # T09 / T10 need the DetectionEngine in the pipeline, which 1.4.0 does not wire (see
 # ROADMAP-2.0.txt, item 0). Pass --detections once it is.
 if [ "${6:-}" = "--detections" ]; then

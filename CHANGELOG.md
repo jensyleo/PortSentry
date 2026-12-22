@@ -9,6 +9,8 @@ All notable changes to **PortSentry**. Format based on
 ### Added
 - A complete test suite, documented in the README (*Testing*): 110 core tests (classification, ICMP kinds, configuration, event store and interface selection on top of the parser, tracker, detection and IPC ones), 8 app tests for the notification model (icons, profiles, outline colours, fields), `Scripts/run-tests.sh`, and live-traffic scenarios run from a second Mac (`Scripts/live-traffic.sh`, `Scripts/verify-live.sh`).
 
+- Help > *Testing with traffic* and a README table listing every TCP, UDP and ICMP scenario (accepted, rejected, no response, scan probes, every ICMP type) with the command to send it and the icon to expect; `live-traffic.sh` and `verify-live.sh` now cover ICMP timestamp, information, address mask, time exceeded, redirect and router discovery (T11 to T16).
+
 ### Fixed
 - The app's menus did not open after the window was shown from the background: macOS ignored the activation requested in the same turn as the switch out of background mode, so the menu bar belonged to an inactive app. The app now keeps asking until it is active.
 

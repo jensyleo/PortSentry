@@ -138,6 +138,29 @@ enum HelpLibrary {
                 "Settings ▸ Capture ▸ Ignored IPs suppresses events from IPs you don't want to hear about — supports an exact IP, a wildcard (192.168.1.*), or a range (192.168.1.10-192.168.1.50, or the last-octet shorthand 192.168.1.10-50).",
             ]),
         ]),
+        HelpTopic(id: "testing", title: "Testing with traffic", symbol: "checklist", sections: [
+            HelpSection(paragraphs: [
+                "A Mac never captures its own traffic, so the checks below are sent from a second Mac on the same network, aimed at this Mac's IP address. Replace <ip> with it. They need the helper installed and monitoring on; nmap and nping come from brew install nmap.",
+            ]),
+            HelpSection(heading: "Scenario by scenario", rows: [
+                HelpSection.Row(term: "TCP accepted", detail: "On the Mac under test: nc -l 8000. From the other Mac: nc -z <ip> 8000. Expected: Green check, green outline."),
+                HelpSection.Row(term: "TCP rejected", detail: "nc -z <ip> 8999 (a port nobody listens on). Expected: Red cross, red outline."),
+                HelpSection.Row(term: "TCP no response", detail: "Stealth mode on (System Settings > Network > Firewall > Options), then nc -z -w 3 <ip> 8999. Expected: Gray dots, gray outline."),
+                HelpSection.Row(term: "Scan probe NULL / FIN / XMAS", detail: "sudo nmap -sN (or -sF, -sX) -p 20-30 -Pn <ip>. Expected: Orange exclamation, orange outline."),
+                HelpSection.Row(term: "Connect and SYN scans", detail: "nmap -sT -p 1-1024 <ip> and sudo nmap -sS -p 1-1024 <ip>. Expected: One row per port, accepted or rejected."),
+                HelpSection.Row(term: "UDP rejected", detail: "echo hi | nc -u -w 2 <ip> 9998 (closed port). Expected: Red cross on teal."),
+                HelpSection.Row(term: "UDP accepted", detail: "On the Mac under test: nc -u -l 9000. From the other Mac: echo hi | nc -u -w 2 <ip> 9000. Expected: Green check on teal."),
+                HelpSection.Row(term: "UDP no response", detail: "Stealth mode on, then echo hi | nc -u -w 2 <ip> 9998. Expected: Gray dots on teal."),
+                HelpSection.Row(term: "ICMP echo (ping)", detail: "ping -c 2 <ip>. Expected: Violet; answered, or no response with stealth mode."),
+                HelpSection.Row(term: "ICMP timestamp, information, address mask", detail: "sudo nping --icmp --icmp-type 13 (or 15, 17) -c 1 <ip>. Expected: Violet with a gray i badge (macOS does not answer)."),
+                HelpSection.Row(term: "ICMP unreachable, time exceeded, redirect, router", detail: "sudo nping --icmp --icmp-type 3 (or 11, 5, 10) -c 1 <ip>. Expected: Violet with a gray i badge."),
+                HelpSection.Row(term: "IPv6 echo and neighbor discovery", detail: "ping6 <ipv6> and sudo nping -6 --icmp --icmp-type 128 <ipv6>. Expected: Same icons, IPv6 addresses.")
+            ]),
+            HelpSection(heading: "Everything at once", paragraphs: [
+                "From the repository: Scripts/live-traffic.sh <ip> runs scenarios T01 to T16 with a pause between them and prints a start time; then, on this Mac, Scripts/verify-live.sh <other-mac-ip> <start-time> prints PASS, FAIL or SKIP for each. Scripts/run-tests.sh runs the automatic tests (core and app).",
+                "Not detected yet: ACK, Window and Maimon scans, IPv4 fragments, IPv6 extension headers, ARP and other IP protocols. Port Scan and Flood detections only appear with Simulate for now.",
+            ]),
+        ]),
         HelpTopic(id: "icon-window", title: "Icon & window", symbol: "menubar.rectangle", sections: [
             HelpSection(paragraphs: [
                 "Settings ▸ General ▸ Icon controls where Port Sentry shows its icon: the Dock, the menu bar, both, or neither. In menu-bar-only or no-icon mode, closing the window keeps the app running in the background with no Dock icon; reopen it from the menu-bar item (if any) or by launching the app again.",
