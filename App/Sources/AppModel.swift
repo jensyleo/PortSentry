@@ -1,9 +1,11 @@
 import Foundation
 import AppKit
 import Observation
+import SwiftUI
 import OSLog
 import UserNotifications
 import PortSentryCore
+import SignalCore
 
 /// Where the app icon is shown.
 enum IconMode: String, CaseIterable, Sendable {
@@ -39,6 +41,12 @@ final class AppModel {
     private(set) var isRunning = false
     /// Capture error message (e.g. missing privileges for /dev/bpf).
     private(set) var captureError: String?
+    /// Where the helper says it is capturing (nil before it has said, or with an old helper).
+    private(set) var captureStatus: CaptureStatus?
+    /// Interfaces shown in Settings ▸ Capture: the ones that can be captured now, plus any
+    /// the user chose that are not connected at the moment.
+    private(set) var captureInterfaceRows: [CaptureInterface] = []
+    private(set) var primaryInterface: String?
 
     // Helper installation state
     private(set) var helperBusy = false
@@ -68,9 +76,13 @@ final class AppModel {
             iconModeChanged?(iconMode)
         }
     }
-    /// Notification body fields (order + enabled). Persisted.
-    var notificationFields: [NotificationFieldSetting] {
+    /// Notification body fields (order + enabled) for each module. Persisted.
+    var notificationFields: [String: [NotificationFieldSetting]] {
         didSet { persistNotificationFields() }
+    }
+
+    func fields(for module: NoticeModule) -> [NotificationFieldSetting] {
+        notificationFields[module.rawValue] ?? NotificationSettings.defaultFields(for: module)
     }
 
     /// How alerts are presented (self-drawn banner or macOS notification).
@@ -85,6 +97,8 @@ final class AppModel {
     /// Bridge to SwiftUI's openWindow, set by ContentView; lets the AppDelegate
     /// reopen the single main window after it was closed.
     @ObservationIgnored var openMainWindow: (() -> Void)?
+    /// Set when a banner is clicked; the window selects that row.
+    var focusedEventID: UUID?
     /// Bridge to SwiftUI's openSettings, so the menu-bar item can open Settings
     /// even when the app is in the background (no key window).
     @ObservationIgnored var openSettingsWindow: (() -> Void)?
@@ -110,23 +124,35 @@ final class AppModel {
     private static let alertStyleKey = "PortSentry.alertStyle"
 
     private static let iconModeKey = "PortSentry.iconMode"
-    // v2: fields split into Source/Destination IP and port.
+    // v2: one list for everything (fields split into Source/Destination IP and port).
+    // v3: one list per module.
     private static let notificationFieldsKey = "PortSentry.notificationFields.v2"
+    private static let notificationFieldsKeyV3 = "PortSentry.notificationFields.v3"
 
-    func resetNotificationFields() {
-        notificationFields = NotificationSettings.defaultFields
+    func resetNotificationFields(for module: NoticeModule) {
+        notificationFields[module.rawValue] = NotificationSettings.defaultFields(for: module)
     }
 
     private func persistNotificationFields() {
         guard let data = try? JSONEncoder().encode(notificationFields) else { return }
-        UserDefaults.standard.set(data, forKey: AppModel.notificationFieldsKey)
+        UserDefaults.standard.set(data, forKey: AppModel.notificationFieldsKeyV3)
     }
 
-    private static func loadNotificationFields() -> [NotificationFieldSetting] {
-        guard let data = UserDefaults.standard.data(forKey: notificationFieldsKey),
-              let saved = try? JSONDecoder().decode([NotificationFieldSetting].self, from: data)
-        else { return NotificationSettings.defaultFields }
-        return NotificationSettings.normalized(saved)
+    private static func loadNotificationFields() -> [String: [NotificationFieldSetting]] {
+        let defaults = UserDefaults.standard
+        if let data = defaults.data(forKey: notificationFieldsKeyV3),
+           let saved = try? JSONDecoder().decode([String: [NotificationFieldSetting]].self, from: data) {
+            return Dictionary(uniqueKeysWithValues: NoticeModule.allCases.map {
+                ($0.rawValue, NotificationSettings.normalized(saved[$0.rawValue] ?? [], for: $0))
+            })
+        }
+        // First run of v3: every module starts from the list that used to be shared.
+        let shared = defaults.data(forKey: notificationFieldsKey)
+            .flatMap { try? JSONDecoder().decode([NotificationFieldSetting].self, from: $0) }
+            ?? NotificationSettings.defaultFields
+        return Dictionary(uniqueKeysWithValues: NoticeModule.allCases.map {
+            ($0.rawValue, NotificationSettings.normalized(shared, for: $0))
+        })
     }
 
     var filteredEvents: [IncomingEvent] {
@@ -159,13 +185,52 @@ final class AppModel {
             let store = try EventStore()
             self.store = store
             self.events = (try? await store.recent(limit: maxInMemory)) ?? []
-            self.service = MonitorService(config: config, store: store)
+            let service = MonitorService(config: config, store: store)
+            self.service = service
+            await service.setStatusHandler { [weak self] status in
+                Task { @MainActor in self?.captureStatus = status; self?.refreshCaptureInterfaces() }
+            }
+            refreshCaptureInterfaces()
         } catch {
             logger.error("Could not initialize the store: \(error.localizedDescription)")
         }
         // Resume monitoring without showing any window.
         let wanted = UserDefaults.standard.object(forKey: Self.monitoringWantedKey) as? Bool ?? true
         if wanted, helperInstalled { start() }
+    }
+
+    func refreshCaptureInterfaces() {
+        primaryInterface = NetworkInterface.primaryName()
+        var rows = CaptureInterface.candidates()
+        for name in config.captureSelection.names where !rows.contains(where: { $0.name == name }) {
+            rows.append(CaptureInterface(name: name, addresses: []))
+        }
+        if rows != captureInterfaceRows { captureInterfaceRows = rows }
+    }
+
+    func interfaceBinding(_ name: String) -> Binding<Bool> {
+        Binding(
+            get: { self.config.captureSelection.names.contains(name) },
+            set: { on in
+                var names = self.config.captureSelection.names.filter { $0 != name }
+                if on { names.append(name) }
+                self.config.captureSelection.names = names
+            })
+    }
+
+    func captureState(of name: String) -> String {
+        guard let status = captureStatus else { return isRunning ? "…" : "Stopped" }
+        if status.capturing.contains(name) { return "Capturing" }
+        if status.failed[name] != nil { return "Could not open" }
+        switch config.captureSelection.mode {
+        case .selected: return config.captureSelection.names.contains(name) ? "Waiting" : "Off"
+        case .defaultRoute: return name == primaryInterface ? "Waiting" : "Off"
+        case .automatic: return "Waiting"
+        }
+    }
+
+    func captureStateColor(of name: String) -> Color {
+        captureStatus?.capturing.contains(name) == true ? .green : .secondary
     }
 
     func start() {
@@ -332,8 +397,35 @@ final class AppModel {
         didSet { UserDefaults.standard.set(enabledKinds, forKey: "PortSentry.enabledKinds") }
     }
 
-    func isEnabled(_ kind: NotificationKind) -> Bool { enabledKinds[kind.rawValue] ?? true }
-    func setEnabled(_ kind: NotificationKind, _ on: Bool) { enabledKinds[kind.rawValue] = on }
+    /// Per-notification and per-module switches (Settings ▸ Notifications), keyed by
+    /// `NoticeEvent` raw value or `module.<name>`.
+    var enabledNotices: [String: Bool] = {
+        UserDefaults.standard.dictionary(forKey: "PortSentry.enabledNotices") as? [String: Bool] ?? [:]
+    }() {
+        didSet { UserDefaults.standard.set(enabledNotices, forKey: "PortSentry.enabledNotices") }
+    }
+
+    func isEnabled(_ event: NoticeEvent) -> Bool {
+        if let saved = enabledNotices[event.rawValue] { return saved }
+        // Before per-notification switches there were two: scan probes and everything else.
+        return enabledKinds[event.kind.rawValue] ?? true
+    }
+    func setEnabled(_ event: NoticeEvent, _ on: Bool) { enabledNotices[event.rawValue] = on }
+    /// The preset that matches the current switches, or Custom.
+    var noticeProfile: NoticeProfile {
+        guard NoticeModule.allCases.allSatisfy({ isEnabled($0) }) else { return .custom }
+        let on = Set(NoticeEvent.allCases.filter { isEnabled($0) })
+        return [NoticeProfile.minimal, .recommended, .all].first { $0.events == on } ?? .custom
+    }
+
+    func applyProfile(_ profile: NoticeProfile) {
+        guard let events = profile.events else { return }
+        for module in NoticeModule.allCases { enabledNotices["module.\(module.rawValue)"] = true }
+        for event in NoticeEvent.allCases { enabledNotices[event.rawValue] = events.contains(event) }
+    }
+
+    func isEnabled(_ module: NoticeModule) -> Bool { enabledNotices["module.\(module.rawValue)"] ?? true }
+    func setEnabled(_ module: NoticeModule, _ on: Bool) { enabledNotices["module.\(module.rawValue)"] = on }
 
     /// Shows a real notice for a made-up event, exactly as a live one would look.
     /// Not stored, not counted by the rules, shown even if its kind is switched off.
@@ -342,7 +434,8 @@ final class AppModel {
     }
 
     private func maybeNotify(_ event: IncomingEvent) {
-        guard config.notificationsEnabled, isEnabled(NotificationKind.of(event)) else { return }
+        let notice = NoticeEvent.of(event)
+        guard config.notificationsEnabled, isEnabled(notice.module), isEnabled(notice) else { return }
         let decision = gate.evaluate(event, rules: config.notificationRules)
         guard decision.shouldNotify else { return }
 
@@ -370,13 +463,39 @@ final class AppModel {
         }
     }
 
+    /// ICMP that only informs (errors, redirects, discovery chatter): nothing was asked of
+    /// this Mac, so it gets the neutral icon rather than the red "no answer" one.
+    static func noticeInformational(_ event: IncomingEvent) -> Bool {
+        event.proto == .icmp && event.action == .attempt && !ICMPKind.of(detail: event.detail).expectsReply
+    }
+
+    /// How serious the news is, for the banner's per-severity style.
+    static func noticeEmphasis(_ event: IncomingEvent) -> IconBadge? {
+        switch event.severity {
+        case .critical: return .critical
+        case .warning: return .warning
+        case .info: return NotificationKind.of(event) == .scanProbe ? .warning : NoticeEvent.of(event).emphasis
+        }
+    }
+
+    /// Clicking a banner brings the window forward with that event selected.
+    func reveal(_ event: IncomingEvent) {
+        openMainWindow?()
+        NSApp.activate(ignoringOtherApps: true)
+        focusedEventID = event.id
+    }
+
     private func present(_ event: IncomingEvent, notes: [String] = []) {
         switch alertStyle {
         case .banner:
             let title = "\(title(for: event)) · \(subtitle(for: event))"
             let subject = "\(event.srcIP)|\(event.dstPort)|\(event.proto.rawValue)"
-            alerts.show(title: title, body: (bodyLines(for: event) + notes).joined(separator: "\n"), subject: subject, kind: NotificationKind.of(event),
-                        accepted: Self.noticeAccepted(event), proto: event.proto)
+            alerts.show(title: title, body: (bodyLines(for: event) + notes).joined(separator: "\n"), subject: subject, event: NoticeEvent.of(event),
+                        emphasis: Self.noticeEmphasis(event),
+                        onInteraction: { [weak self] interaction in
+                            guard interaction == .clicked else { return }
+                            Task { @MainActor in self?.reveal(event) }
+                        })
         case .system:
             presentSystem(event, notes: notes)
         }
@@ -398,7 +517,7 @@ final class AppModel {
         content.title = title(for: event)
         content.subtitle = subtitle(for: event)
         content.body = (bodyLines(for: event) + notes).joined(separator: "\n")
-        if config.soundEnabled { content.sound = .default }
+        content.sound = nil
 
         let identifier = event.id.uuidString
         let request = UNNotificationRequest(
@@ -438,7 +557,7 @@ final class AppModel {
     /// enabled), one line per field. Redundant/empty fields are skipped.
     private func bodyLines(for event: IncomingEvent) -> [String] {
         var lines: [String] = []
-        for setting in notificationFields where setting.enabled {
+        for setting in fields(for: NoticeEvent.of(event).module) where setting.enabled {
             if let line = line(for: setting.field, event: event) {
                 lines.append(line)
             }
@@ -490,6 +609,9 @@ final class AppModel {
         case .flags:
             guard let flags = event.tcpFlags else { return nil }
             return "TCP flags: \(flags)"
+        case .interface:
+            guard let name = event.interface else { return nil }
+            return "Interface: \(InterfaceNames.label(for: name))"
         }
     }
 

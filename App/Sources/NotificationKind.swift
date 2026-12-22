@@ -39,21 +39,4 @@ enum NotificationKind: String, CaseIterable, Identifiable {
     static func of(_ event: IncomingEvent) -> NotificationKind {
         event.detail?.hasPrefix("Scan probe") == true ? .scanProbe : .connection
     }
-
-    /// The notice artwork for a protocol: accepted (answered / something listening) or
-    /// rejected (closed port, no answer). TCP, UDP and ICMP have their own pictures.
-    static func artwork(accepted: Bool, proto: NetworkProtocol = .tcp) -> NSImage? {
-        let name: String
-        switch proto {
-        case .tcp: name = "NoticeTCP"
-        case .udp: name = "NoticeUDP"
-        case .icmp: name = "NoticeICMP"
-        }
-        return NSImage(named: name + (accepted ? "Accepted" : "Rejected"))
-    }
-
-    static func artworkData(accepted: Bool, proto: NetworkProtocol = .tcp) -> Data? {
-        guard let tiff = artwork(accepted: accepted, proto: proto)?.tiffRepresentation else { return nil }
-        return NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:])
-    }
 }

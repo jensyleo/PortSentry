@@ -1,0 +1,68 @@
+PORT SENTRY 2.0 - TRAFFIC THE CAPTURE DOES NOT SEE YET
+=======================================================
+
+Findings of the 2026-12-21 review of PacketParser / DetectionEngine. Nothing here is
+implemented in 1.x unless stated. Order = suggested order of work.
+
+0. Done in 1.4.0
+   - Capture on every active interface (Wi-Fi, Ethernet, USB / Thunderbolt adapters,
+     VPN tunnels), followed as they come and go; choose them in Settings > General.
+
+1. IPv4 fragments (correctness)
+   The parser ignores the fragment offset. A non-first fragment is read as if its payload
+   began with a TCP/UDP header, which can produce false events, and fragmented scans
+   (nmap -f) are not understood.
+   Work: read flags/offset (bytes 6-7); first fragment -> parse as usual; later fragments ->
+   no event of their own, count them (optional "Fragment" detection).
+   Tests: fragment offset 0 / >0 packets in PacketParserTests.
+
+2. IPv6 extension headers (visibility)
+   Only the direct Next Header is read. Hop-by-hop (0), routing (43), fragment (44),
+   destination options (60) hide ICMPv6 / TCP / UDP behind them.
+   Work: walk the chain (bounded to 8 headers) before makeEvent.
+
+3. TCP scans that look like normal packets (detection)
+   ACK scan (nmap -sA), Window (-sW), Maimon (-sM) send ACK or RST+ACK to ports with no
+   connection, so probeKind returns nil.
+   Work: track connections this Mac knows (flow table from the SYN/SYN+ACK we saw and our
+   own outbound SYNs); an ACK-only packet with no known flow, to a closed port, is a
+   "Scan probe: ACK scan". Needs a per-interface table with expiry, like UDPFlowTable.
+   Icon: reuse the orange "!" scan-probe badge.
+
+4. UDP evasion (nmap --source-port 53)
+   isInboundUDPRequest drops datagrams whose source port is a well-known service and whose
+   destination is not, and every destination >= 49152.
+   Work: keep that heuristic only for packets that match a flow we started; report the rest.
+
+5. Brute force (new detection)
+   Many attempts to the same port from one address (SSH 22, VNC 5900, RDP 3389...).
+   Work: DetectionEngine.detectBruteForce (threshold + window in Settings > Alerts);
+   NoticeEvent.detectionBruteForce; orange shield icon with a padlock.
+
+6. ARP (new module)
+   EtherType 0x0806 is dropped. Needed: who-has scans of the LAN, gratuitous ARP, ARP
+   spoofing (the same IP answered from two MAC addresses).
+   Work: parse in ipStart/Parser; IncomingEvent.proto gets .arp (or a separate event type);
+   new Notifications module "ARP" (Request, Reply, Spoofing); icon with its own background
+   color; Settings > Capture filter.
+
+7. Other IP protocols (new module "Other")
+   IGMP (2), GRE (47), ESP/AH (50/51), SCTP (132), OSPF (89), VRRP (112). `default: nil`
+   today, so `nmap -sO` and SCTP scans leave no trace.
+   Work: report them as protocol number + name; per-protocol switches; gray module icon.
+
+8. VLAN-tagged frames (EtherType 0x8100) and PPPoE
+   Dropped. Work: skip the 4-byte tag, then continue as 0x0800 / 0x86DD.
+
+9. More detections
+   - First contact from an address never seen before (opt-in; noisy).
+   - Ping sweep from one address.
+   - Honeypot hits as their own notification.
+
+10. Interfaces, next steps
+   - Per-interface filters (e.g. ignore discovery traffic only on Wi-Fi).
+   - Interface badges in the table (Tools/make-interface-badges.swift has the artwork).
+   - BPF kernel filter (BIOCSETF) to cut copying on busy links.
+
+Release rule for every item: CHANGELOG entry, help topic, TESTING cases, unit tests in
+PortSentryCore, icon (Tools/ + Assets.xcassets) when it adds a notification.

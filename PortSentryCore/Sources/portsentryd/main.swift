@@ -10,7 +10,8 @@ import OSLog
 //
 // Arguments:
 //   --uid <n>          UID owner of the socket (only that user can connect).
-//   --interface <if>   Interface to capture (default: default route).
+//   --interface <if>   Capture only this interface (default: every active one; the app
+//                      can change the choice over the socket).
 
 // A client that disconnects mid-write must not terminate the daemon (SIGPIPE).
 signal(SIGPIPE, SIG_IGN)
@@ -40,12 +41,31 @@ do {
     exit(1)
 }
 
-let capture = BPFCaptureMonitor()
-let stream = capture.start(interface: interface)
+let supervisor = CaptureSupervisor(
+    selection: interface.map { CaptureSelection(mode: .selected, names: [$0]) } ?? .automatic)
+let encoder = HelperProtocol.encoder()
 
-// Give it a moment to detect a /dev/bpf open failure.
+func sendStatus(_ status: CaptureStatus) {
+    guard var data = try? encoder.encode(ControlMessage.status(status)) else { return }
+    data.append(0x0A)
+    server.broadcast(data)
+}
+supervisor.onStatus = sendStatus
+// The app tells the daemon which interfaces to use (only names of existing interfaces count).
+server.onMessage = { line in
+    if case .selection(let s)? = try? HelperProtocol.decoder().decode(ControlMessage.self, from: line) {
+        supervisor.setSelection(s)
+    }
+}
+server.onConnect = { supervisor.resendStatus() }
+
+let stream = supervisor.start()
+
+// Give it a moment to detect a /dev/bpf open failure on every interface.
 try? await Task.sleep(for: .milliseconds(300))
-if let err = capture.startupError {
+let initial = supervisor.status
+if initial.capturing.isEmpty, !initial.failed.isEmpty {
+    let err = initial.failed.values.first ?? "unknown"
     logger.error("Capture failed: \(err)")
     FileHandle.standardError.write(Data("ERROR bpf: \(err)\n".utf8))
     server.stop()
@@ -57,7 +77,6 @@ logger.info("portsentryd active (uid=\(ownerUID.map(String.init) ?? "any"))")
 // Process attribution runs here (root) since it must inspect processes owned
 // by other users.
 let processLookup = ProcessLookup()
-let encoder = HelperProtocol.encoder()
 
 for await event in stream {
     var enriched = event

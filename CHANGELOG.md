@@ -4,6 +4,29 @@ All notable changes to **PortSentry**. Format based on
 [Keep a Changelog](https://keepachangelog.com/); this project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.4.0] - 2026-12-21
+
+### Added
+- Settings ▸ Notifications: a Profiles picker (Minimal, Recommended, All, Custom); a fourth module, Detections, with Port Scan, Connection Flood and Blocked by the Firewall as notifications of their own; the notification fields are chosen per module (ports, service and process are not offered for ICMP, TCP flags only for TCP); the module's own icon can be changed; the ICMP module lists the types that can notify (the same list as Settings ▸ Capture); the pencil in Settings ▸ Preview jumps to that notification's icon and highlights it; the Settings window can be resized.
+- Help and README: a complete description of every state (Accepted, Rejected, No response, Attempt, Scan probe, Port Scan, Flood, Blocked), how each is decided and which notification it raises.
+
+### Changed
+- Settings ▸ Notifications is rebuilt as a list of modules (TCP, UDP, ICMP) beside the selected module's settings, with Notifications and Icons tabs: a switch per module, a checkbox per notification (accepted, rejected, no response, scan probe, ping answered / unanswered, ICMP message), a simulator, the fields shown, and an icon (symbol, own picture or default) for each notification. Settings ▸ Preview is organised the same way, and the banner appearance (sound, corner, time on screen per module) can now be set per protocol. Earlier per-notice icon choices are reset; the old scan-probe and connection switches carry over.
+
+### Added
+- Banners now carry their severity, so Settings ▸ Appearance ▸ Banner styles applies to them. First run defaults: warnings get an orange outline; critical alerts a red outline and stay until closed. Existing appearance choices are left alone.
+- Clicking a banner brings the window forward with that event selected and the details sidebar open.
+- Settings ▸ History: the banners that were shown, newest first, kept for 1–90 days (7 by default), with a switch and Clear History.
+- Capture on every active interface: Wi-Fi, Ethernet, USB or Thunderbolt adapters and VPN tunnels are captured at once, and follow the interfaces as they come and go (adapter plugged in, VPN up, cable pulled). Settings ▸ General ▸ Network interfaces chooses between the default route only (read from the system, as macOS reports the primary interface), every detected interface (default), or only the ones you tick; the detected interfaces are listed there with their state, and the default route is marked. The capture reacts to link and route changes at once, not only on a timer. Interfaces with no address or only a link-local one are left out. The helper must be updated once (Settings ▸ Capture ▸ Update).
+- Settings: Appearance sits next to General. VPN tunnels are labelled as such in the interface name.
+- Notifications can show the interface the traffic arrived on (new "Interface" field in Settings ▸ Notifications, on by default). The details sidebar is now closed by default; the toolbar button opens it.
+- Banner outline by state: accepted green, rejected red, no response and informational gray, warnings orange (critical alerts keep the red one and stay until closed). The colours are the severity styles of Settings ▸ Appearance ▸ Banner styles (accepted = Connected, rejected = Gone, no response = Information), where each can be changed or switched off; set once, existing choices are kept.
+- Port Sentry no longer plays any sound: banners are silent by default, sounds chosen earlier are cleared once (Settings ▸ Appearance can still pick one), the system-notification Sound switch is gone and a failed export no longer beeps.
+- The ICMP notification icon shows a sonar ping (a source sending pulses) instead of the traffic light, which read as a list.
+- Notification icons: the background is always the protocol (TCP blue, UDP teal, ICMP violet) and the badge in the corner is the state — green check, red cross, gray dots (no response), orange exclamation mark (scan probe), gray "i" (informational ICMP). No response and scan probe no longer look like Rejected, and Port Scan, Connection Flood and Blocked by the Firewall have orange shield icons of their own with a red exclamation badge. The badge is drawn about one and a half times as large, so the state is what you notice first.
+- Informational ICMP (destination unreachable, time exceeded, redirect, router and neighbor discovery) gets a neutral gray icon with an "i" badge in notifications and in the details sidebar, instead of the red "rejected" one.
+- Double-click the divider at the right edge of a column header to size that column to its widest content. Columns can now also be narrowed freely.
+
 ## [1.3.0] - 2026-12-21
 
 ### Added

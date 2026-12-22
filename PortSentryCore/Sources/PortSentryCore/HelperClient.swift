@@ -14,6 +14,13 @@ public final class HelperClient: @unchecked Sendable {
     private var thread: Thread?
     private var running = false
     private var _error: String?
+    private var selection: CaptureSelection = .automatic
+    private var _status: CaptureStatus?
+
+    /// Where the daemon reports it is capturing; nil until it has said (or an old daemon).
+    public var status: CaptureStatus? { lock.withLock { _status } }
+    /// Called when the daemon's status changes.
+    public var onStatus: (@Sendable (CaptureStatus) -> Void)?
 
     public init(path: String = HelperProtocol.socketPath) {
         self.path = path
@@ -78,7 +85,23 @@ public final class HelperClient: @unchecked Sendable {
         }
 
         lock.withLock { fd = connected; _error = nil }
+        sendSelection()
         readLoop(fd: connected, continuation: continuation)
+    }
+
+    /// Tells the daemon which interfaces to capture on. Remembered and re-sent after a reconnect.
+    public func setSelection(_ new: CaptureSelection) {
+        lock.withLock { selection = new }
+        sendSelection()
+    }
+
+    private func sendSelection() {
+        let (sel, sock) = lock.withLock { (selection, fd) }
+        guard sock >= 0, var data = try? HelperProtocol.encoder().encode(ControlMessage.selection(sel)) else { return }
+        data.append(0x0A)
+        lock.withLock {
+            _ = data.withUnsafeBytes { write(sock, $0.baseAddress, $0.count) }
+        }
     }
 
     public func stop() {
@@ -122,6 +145,13 @@ public final class HelperClient: @unchecked Sendable {
                 let lineData = pending.subdata(in: pending.startIndex..<nl)
                 pending.removeSubrange(pending.startIndex...nl)
                 guard !lineData.isEmpty else { continue }
+                if ControlMessage.looksLikeControl(lineData) {
+                    if case .status(let st)? = try? decoder.decode(ControlMessage.self, from: lineData) {
+                        lock.withLock { _status = st }
+                        onStatus?(st)
+                    }
+                    continue
+                }
                 if let event = try? decoder.decode(IncomingEvent.self, from: lineData) {
                     continuation.yield(event)
                 }

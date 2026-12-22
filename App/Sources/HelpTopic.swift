@@ -68,7 +68,7 @@ enum HelpLibrary {
                 .init(term: "Source", detail: "The remote address and port (just the address for ICMP)."),
                 .init(term: "Destination IP / Dst port", detail: "This Mac and the targeted port (a dash for ICMP)."),
                 .init(term: "Proto", detail: "TCP, UDP or ICMP."),
-                .init(term: "Interface", detail: "The network interface the packet arrived on, e.g. en0 (Wi-Fi). Rows recorded before this column existed show a dash."),
+                .init(term: "Interface", detail: "The network interface the packet arrived on, e.g. en0 (Wi-Fi). Port Sentry captures on every interface that has an address (Settings ▸ General ▸ Network interfaces lists them and can limit the choice to the default route or to ones you tick), so this tells Wi-Fi, an Ethernet adapter and a VPN apart. Rows recorded before this column existed show a dash."),
                 .init(term: "Flags", detail: "The TCP flags of the captured packet (SYN, FIN+PSH+URG…). Dash for UDP and ICMP."),
                 .init(term: "ICMP type", detail: "For ICMP, the type number and name, e.g. \"8 · ICMP echo request (ping)\"."),
                 .init(term: "Service", detail: "The service usually found on the destination port."),
@@ -77,7 +77,7 @@ enum HelpLibrary {
                 .init(term: "State", detail: "Accepted, Rejected, No response or Attempt."),
             ]),
             HelpSection(heading: "Sorting, selecting and copying", paragraphs: [
-                "Click a column header to sort by it; click again to reverse. Sorting is off until you click, and then the table is no longer newest-first. Select several rows with Shift or Command, then right-click for Copy Row (tab-separated, ready for a spreadsheet), Copy Source IP, Copy Destination Port, or Ignore the source IP.",
+                "Double-click the divider at the right edge of a column header to fit that column to its widest content. Click a column header to sort by it; click again to reverse. Sorting is off until you click, and then the table is no longer newest-first. Select several rows with Shift or Command, then right-click for Copy Row (tab-separated, ready for a spreadsheet), Copy Source IP, Copy Destination Port, or Ignore the source IP.",
             ]),
             HelpSection(heading: "Details sidebar", paragraphs: [
                 "Click a row to see everything known about it in the sidebar on the right: protocol and state, time, interface, the remote source (address, port, host, IP category), this Mac's destination (address, port, service), the local process (name, PID, user), the TCP flags or the ICMP type, and the detail text. Everything can be selected and copied, and Copy details puts a plain-text summary on the clipboard. The toolbar's Inspector button shows or hides the sidebar.",
@@ -86,17 +86,29 @@ enum HelpLibrary {
                 "Right-click the table header, or use the toolbar's Columns menu, to show or hide any column; drag a header to move it. The choice is remembered. Columns ▸ Reset Columns restores the default layout.",
             ]),
         ]),
-        HelpTopic(id: "states", title: "Accepted, Rejected, No response", symbol: "checkmark.seal", sections: [
+        HelpTopic(id: "states", title: "States and notifications", symbol: "checkmark.seal", sections: [
             HelpSection(paragraphs: [
                 "Port Sentry does not guess whether a port is open: it watches what this Mac sends back and pairs each attempt with its answer. The helper also sees the packets this Mac sends, which is what makes this possible.",
+                "A row's State says what happened to the packet. The notification a banner belongs to says which situation it is; every situation can be switched off and given its own icon in Settings ▸ Notifications.",
             ]),
-            HelpSection(rows: [
-                .init(term: "TCP", detail: "Accepted when this Mac answers the SYN with SYN+ACK; Rejected when it answers RST (nothing listens there); No response when nothing comes back within 1.5 seconds (a firewall drop or stealth mode)."),
-                .init(term: "UDP", detail: "Accepted when this Mac sends a reply or a process is bound to the port; Rejected when it sends an ICMP port unreachable; No response otherwise (2-second wait). More datagrams of the same stream within 30 seconds add no extra rows."),
-                .init(term: "ICMP", detail: "A request (ping, timestamp, information, address mask) is Accepted when this Mac answers — macOS answers pings but not timestamp or address-mask requests — and No response otherwise. ICMP has no port, so it is never Rejected. Other ICMP messages (errors, redirects, router and neighbor discovery) are informational and shown as Attempt."),
+            HelpSection(heading: "States in the table", rows: [
+                .init(term: "Accepted (green)", detail: "This Mac took the packet. TCP: it answered the SYN with SYN+ACK. UDP: it sent a reply, or a process is bound to the port. ICMP: it sent the echo reply."),
+                .init(term: "Rejected (red)", detail: "This Mac actively refused: nothing listens there. TCP: it answered RST. UDP: it answered with ICMP port unreachable. ICMP is never Rejected because it has no port."),
+                .init(term: "No response (gray)", detail: "This Mac stayed silent: nothing was sent back within 1.5 seconds for TCP and 2 seconds for UDP and ICMP. Typical of stealth mode or a firewall drop; for UDP it can also mean nobody listens. macOS never answers ICMP timestamp or address-mask requests, so those always end here."),
+                .init(term: "Attempt", detail: "The packet arrived and no answer is expected or known: informational ICMP (errors, redirects, router and neighbor discovery) and rows saved before states existed."),
+                .init(term: "Scan probe (orange)", detail: "A TCP packet with flags no real connection uses: NULL (no flags), FIN, XMAS (FIN+PSH+URG) or SYN+FIN. Raised as a warning."),
+                .init(term: "Port Scan (orange)", detail: "One address touched many different ports in a short time. Settings ▸ Alerts sets how many ports and over how long."),
+                .init(term: "Flood (orange)", detail: "Too many attempts per second. Settings ▸ Alerts sets the threshold."),
+                .init(term: "Blocked (orange)", detail: "The macOS application firewall dropped the connection before any app saw it. Read from the firewall log."),
+            ]),
+            HelpSection(heading: "Notifications, by module", rows: [
+                .init(term: "TCP", detail: "Connection Accepted, Connection Rejected, No Response and Scan Probe — the four outcomes of an inbound SYN."),
+                .init(term: "UDP", detail: "Connection Accepted, Connection Rejected and No Response — the outcomes of an inbound datagram. More datagrams of the same stream within 30 seconds add no extra rows."),
+                .init(term: "ICMP", detail: "Ping Answered (this Mac sent the echo reply), Ping Unanswered (a request — ping, timestamp, information or address mask — got no answer) and ICMP Message (informational: errors, redirects, discovery chatter; nothing was asked of this Mac). Which ICMP types can notify is chosen in the ICMP module and in Settings ▸ Capture (the same list)."),
+                .init(term: "Detections", detail: "Port Scan, Connection Flood and Blocked by the Firewall — patterns found across many packets rather than answers to one."),
             ]),
             HelpSection(paragraphs: [
-                "A repeated attempt (the same remote address and port) is folded into one row while its answer is pending.",
+                "A repeated attempt (the same remote address and port) is folded into one row while its answer is pending. Turning a notification off only silences its banner; the row is still recorded in the table.",
             ]),
         ]),
         HelpTopic(id: "what-is-recorded", title: "Choosing what is recorded", symbol: "line.3.horizontal.decrease.circle", sections: [
@@ -106,16 +118,21 @@ enum HelpLibrary {
             HelpSection(heading: "ICMP types", paragraphs: [
                 "Settings ▸ Capture ▸ ICMP types to record lists every kind of ICMP message with its type numbers (echo request 8 / IPv6 128, timestamp 13, destination unreachable 3…). Requests aimed at this Mac are on by default; replies, errors, redirects and discovery messages are off. Record all types turns everything on, Defaults restores the original choice.",
             ]),
+            HelpSection(heading: "Making alerts hard to miss", paragraphs: [
+                "Banners carry how serious they are. Settings ▸ Appearance ▸ Banner styles gives each level its own outline colour and a Stay until closed option; out of the box accepted connections get a green outline (Connected / back to normal), rejected ones red (Gone / switched off), no response and informational messages gray, warnings (scan probes, floods) orange, and critical alerts a red outline and stay on screen until closed. Port Sentry plays no sound unless you pick one there. Settings ▸ Appearance also sets the corner, size, text size, background, themes, quiet hours and an optional grouping of bursts.",
+                "Click a banner to bring the window forward with that event selected and its details open.",
+                "Settings ▸ History lists the banners that were shown, newest first, for as many days as you choose, so nothing missed while away is lost. It can be switched off, which also empties it.",
+            ]),
             HelpSection(heading: "Ignored IPs", paragraphs: [
                 "Settings ▸ Capture ▸ Ignored IPs drops everything from the addresses you list.",
             ]),
         ]),
         HelpTopic(id: "notifications", title: "Alerts & notifications", symbol: "bell", sections: [
             HelpSection(paragraphs: [
-                "Settings ▸ Notifications lets you choose which fields appear in each notification (per-field toggle) and drag to reorder them, switch each notice on or off and give it its own icon; Settings ▸ Preview shows sample banners. A field with no data for a given event (e.g. no resolved service, host, or process) is omitted rather than shown empty.",
-                "TCP, UDP and ICMP notices each have their own icon — a green check when this Mac accepted the attempt, a red cross when it did not.",
+                "Settings ▸ Notifications is laid out like a list of modules — TCP, UDP, ICMP and Detections — beside the selected one's settings. The Profiles picker at the top (Minimal, Recommended, All, Custom) switches whole groups of notifications on or off. The switch beside a module silences all of its banners; the table still records them. Its Notifications tab lists each notification it can raise (accepted, rejected, no response, scan probe…) with a checkbox, a Simulate button, and the fields each banner shows (chosen per module, with a per-field toggle and drag to reorder; a field with no data for an event is omitted; ICMP also lists the types that can notify). Its Icons tab gives every notification, and the module itself, its own icon: pick a symbol, a picture of your own, or reset to the default. The pencil in Settings ▸ Preview jumps to a notification's icon and highlights it. Settings ▸ Preview shows real banners for each situation of each module.",
+                "The icon's background is the protocol — blue for TCP, teal for UDP, violet for ICMP — and the badge in its corner is the state: a green check (accepted), a red cross (rejected), gray dots (no response), an orange exclamation mark (scan probe) or a gray \"i\" (informational ICMP). Detections use an orange shield with their own symbol.",
                 "Every connection is recorded in the table; notifications are filtered so they never flood the screen. Settings ▸ Alerts ▸ Rules has three layers: (1) which sources and ports may notify at all — any source, only outside or only inside your network, only chosen ports, never other ports; (2) a repeat cooldown, 3 seconds by default — the same source, port and protocol seen again inside the interval is recorded but not notified; (3) a burst guard, 5 notifications per 10 seconds by default — a port scan cannot produce more than a few banners. The next notification reports how many repeats or other attempts were held back.",
-                "Each notification is removed automatically after 5 seconds if not interacted with, so they don't pile up in Notification Center.",
+                "Each notification is removed automatically after 5 seconds if not interacted with (except those set to stay until closed), so they don't pile up in Notification Center.",
             ]),
             HelpSection(heading: "Ignored IPs", paragraphs: [
                 "Settings ▸ Capture ▸ Ignored IPs suppresses events from IPs you don't want to hear about — supports an exact IP, a wildcard (192.168.1.*), or a range (192.168.1.10-192.168.1.50, or the last-octet shorthand 192.168.1.10-50).",

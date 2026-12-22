@@ -28,6 +28,7 @@ struct PortSentryApp: App {
             SettingsView()
                 .environment(appDelegate.model)
         }
+        .windowResizability(.contentMinSize)
 
         // `Window` (not `WindowGroup`): a single, unique window — opening
         // Help again while one's already showing brings it forward instead

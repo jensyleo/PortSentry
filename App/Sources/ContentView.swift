@@ -6,7 +6,7 @@ struct ContentView: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
     @State private var selection: Set<IncomingEvent.ID> = []
-    @AppStorage("showInspector") private var showInspector = true
+    @AppStorage("showInspector") private var showInspector = false
 
     var body: some View {
         @Bindable var model = model
@@ -18,6 +18,9 @@ struct ContentView: View {
         .inspector(isPresented: $showInspector) {
             EventInspector(event: selection.count == 1 ? model.filteredEvents.first { selection.contains($0.id) } : nil)
                 .inspectorColumnWidth(min: 280, ideal: 320, max: 480)
+        }
+        .onChange(of: model.focusedEventID) { _, id in
+            if let id { selection = [id]; showInspector = true }
         }
         .onAppear {
             model.openMainWindow = { openWindow(id: "main") }
@@ -77,8 +80,6 @@ struct ContentView: View {
             case .json:
                 try model.exportJSON()?.write(to: url)
             }
-        } catch {
-            NSSound.beep()
-        }
+        } catch {}
     }
 }

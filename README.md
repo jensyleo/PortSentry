@@ -54,19 +54,40 @@ For every inbound attempt, PortSentry enriches the raw packet with:
 
 **Color coding.** Table rows are tinted by protocol — TCP blue, UDP teal, ICMP violet, the hues of the notice icons — with warnings in orange and critical rows in red; the State dot shows how this Mac answered (green Accepted, red Rejected, gray No response). A toolbar Color legend explains it.
 
-**Sorting and copying.** Click a column header to sort. Right-click a selection to copy rows as tab-separated text, copy the source IP or destination port, or ignore the source IP.
+**Sorting and copying.** Double-click a column divider to fit the column to its content. Click a column header to sort. Right-click a selection to copy rows as tab-separated text, copy the source IP or destination port, or ignore the source IP.
 
 **Details sidebar.** Click a row to see everything about it in the inspector on the right — connection, remote source, destination, local process, TCP flags or ICMP type — and copy it as text. The toolbar's Inspector button shows or hides it.
 
-**Settings ▸ Notifications** lets you choose which of these fields appear in
-notifications and reorder them, switch each notice (connection, scan probe)
-on or off and give it its own icon; **Settings ▸ Preview** shows sample
-banners. **Settings ▸ Alerts** sets notification **rules** (repeat
-cooldown, burst guard, local vs. outside sources, only/never specific ports); fields with no data for a given event (e.g. no
-resolved service or process) are omitted rather than shown empty.
+**Alerts that get noticed.** Banners carry their severity: the outline shows the state — accepted green, rejected red, no response gray, warnings (scan probes, floods) orange — and critical ones get a dark red outline and stay until closed — all adjustable under Settings ▸ Appearance ▸ Banner styles. Clicking a banner brings the window forward with that event selected, and Settings ▸ History keeps the banners that were shown.
+
+**Settings ▸ Notifications** is laid out like a list of modules — TCP, UDP, ICMP and Detections — beside the selected one's settings. A **Profiles** picker (Minimal, Recommended, All, Custom) switches whole groups of notifications on or off; the switch beside a module silences all of its banners (the table still records them). Each module has two tabs: **Notifications** (a checkbox per notification, a simulator, the fields each banner carries — per module, with per-field toggles and drag to reorder — and, for ICMP, the types that can notify) and **Icons** (every notification and the module itself can use a symbol, a picture of your own, or the default). **Settings ▸ Preview** shows every notification as a real banner, one button per situation. **Settings ▸ Alerts** sets the notification **rules** (repeat cooldown, burst guard, local vs. outside sources, only/never specific ports); fields with no data for a given event (e.g. no resolved service or process) are omitted rather than shown empty.
 
 Traffic originated by the machine itself and loopback is filtered out on
 purpose.
+
+### States
+
+A row's **State** says what happened to the packet; a banner's notification says which of the situations below it is. The table's State dot is green for Accepted, red for Rejected, gray for No response, and orange for the detections.
+
+| State | Protocols | Meaning | How it is decided |
+|---|---|---|---|
+| **Accepted** | TCP, UDP, ICMP | This Mac took the packet. | TCP: it answered the SYN with SYN+ACK. UDP: it sent a reply, or a process is bound to the port. ICMP: it sent the echo reply. |
+| **Rejected** | TCP, UDP | This Mac actively refused. Nothing listens there. | TCP: it answered with RST. UDP: it answered with ICMP port unreachable. ICMP is never Rejected: it has no port. |
+| **No response** | TCP, UDP, ICMP | This Mac stayed silent. | Nothing was sent back: 1.5 s for TCP, 2 s for UDP and ICMP. Typical of the firewall's stealth mode or a dropped packet; for UDP also "nobody listens". macOS never answers ICMP timestamp or address-mask requests, so those always end here. |
+| **Attempt** | TCP, ICMP | The packet arrived and no answer is expected or known. | Informational ICMP (errors, redirects, discovery) and rows saved before states existed. |
+| **Scan probe** | TCP | A packet with flags no real connection uses: NULL (no flags), FIN, XMAS (FIN+PSH+URG), SYN+FIN. | Recognised from the TCP flags. Raised as a warning (orange). |
+| **Port Scan** | any | One address touched many different ports in a short time. | A detection over many packets; Settings ▸ Alerts sets the number of ports and the window. |
+| **Flood** | any | Too many attempts per second. | A detection over many packets; Settings ▸ Alerts sets the threshold. |
+| **Blocked** | any | The macOS application firewall dropped the connection before any app saw it. | Read from the firewall log. |
+
+Each of those situations is a notification of its own, listed per module in Settings ▸ Notifications:
+
+| Module | Notifications |
+|---|---|
+| TCP | Connection Accepted, Connection Rejected, No Response, Scan Probe |
+| UDP | Connection Accepted, Connection Rejected, No Response |
+| ICMP | Ping Answered (Accepted), Ping Unanswered (No response), ICMP Message (informational: errors, redirects, router and neighbor discovery) |
+| Detections | Port Scan, Connection Flood, Blocked by the Firewall |
 
 ### Notification model
 
@@ -107,6 +128,8 @@ discovery chatter (mDNS, SSDP…) can be ignored — broadcast and multicast sep
 *Accepted* when this Mac answers or something is bound to the port, *Rejected*
 when this Mac sends an ICMP "port unreachable", and *No response* otherwise.
 More datagrams of the same stream within 30 s add no extra rows.
+
+**Interfaces:** capture runs on every interface that has an address — Wi-Fi, Ethernet, USB or Thunderbolt adapters, VPN tunnels — and follows them as they come and go; **Settings ▸ General ▸ Network interfaces** shows each one's state and can limit capture to the ones you choose. The Interface column and the notifications say where a packet arrived.
 
 **ICMP:** every message is seen and **Settings ▸ Capture ▸ ICMP types to record** picks which kinds are kept: echo request (ping), echo reply, timestamp, information and address-mask requests, destination unreachable, time exceeded, redirect, router discovery, IPv6 neighbor discovery and any other type. Requests aimed at this Mac are on by default; a ping is *Accepted* when this Mac sends the echo reply and *No response* otherwise (firewall drop or stealth mode; macOS never answers timestamp or address-mask requests). The other kinds are informational and are recorded as they arrive. ICMP has no port, so it is never *Rejected*.
 
@@ -203,8 +226,8 @@ that only PortSentry can talk to. Install it **once**:
 - **From the terminal (alternative):** a transparent, reviewable script:
 
   ```bash
-  sudo Scripts/install-helper.sh            # auto-detects the default interface
-  sudo Scripts/install-helper.sh "" en0     # or pin a specific interface
+  sudo Scripts/install-helper.sh            # captures on every active interface
+  sudo Scripts/install-helper.sh "" en0     # or pin a single interface
   ```
 
 Then open PortSentry and press **Start**. To generate a test event, connect
@@ -255,8 +278,7 @@ The `/dev/bpf*` devices return to `root:wheel 0600` on the next boot.
   CSV/JSON export, privileged helper with in-app install/update/uninstall,
   Dock/menu-bar/no-icon modes, app icon.
 - **Next:** detection engine (port scan / flood),
-  firewall-block events,
-  live-configurable capture interface.
+  firewall-block events. The traffic the capture does not see yet is listed in `ROADMAP-2.0.txt`.
 - **Later:** statistics & charts, whitelists/blacklists, whois, threat intel,
   rich non-native notifications.
 - **Advanced:** Network Extension backend for zero-privilege capture and precise
