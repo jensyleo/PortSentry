@@ -117,20 +117,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         func bringForward() {
             NSApp.activate(ignoringOtherApps: true)
             NSRunningApplication.current.activate(options: [.activateAllWindows])
-            if let window = NSApp.keyWindow ?? NSApp.windows.first(where: { $0.title == "Port Sentry" }),
-               window.isVisible {
+            if let window = NSApp.windows.first(where: { $0.title == "Port Sentry" }), window.isVisible {
                 window.makeKeyAndOrderFront(nil)
             }
-            NSApp.mainMenu?.update()   // after a policy switch the menu bar can stay inert
         }
-        bringForward()
-        // Repeat even if the app already reports itself active: menus can stay
-        // unresponsive in that state until the policy switch has settled.
+        // Coming back from the background the system can consider the app active while
+        // its menu bar ignores clicks (⌘Tab away and back cured it). Reproduce that
+        // cycle: hand the focus to the Finder for an instant, then take it back.
+        let cameFromBackground = !NSApp.isActive || NSApp.isHidden || mainWindow?.isKeyWindow != true
+        guard cameFromBackground,
+              let finder = NSRunningApplication.runningApplications(
+                withBundleIdentifier: "com.apple.finder").first else {
+            bringForward(); return
+        }
+        finder.activate()
         Task { @MainActor in
-            for ms in [80, 250, 600] {
-                try? await Task.sleep(for: .milliseconds(ms))
-                bringForward()
-            }
+            try? await Task.sleep(for: .milliseconds(120))
+            bringForward()
+            try? await Task.sleep(for: .milliseconds(250))
+            bringForward()
         }
     }
 
