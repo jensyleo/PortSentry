@@ -76,9 +76,9 @@ A row's **State** says what happened to the packet; a banner's notification says
 | **No response** | TCP, UDP, ICMP | This Mac stayed silent. | Nothing was sent back: 1.5 s for TCP, 2 s for UDP and ICMP. Typical of the firewall's stealth mode or a dropped packet; for UDP also "nobody listens". macOS never answers ICMP timestamp or address-mask requests, so those always end here. |
 | **Attempt** | TCP, ICMP | The packet arrived and no answer is expected or known. | Informational ICMP (errors, redirects, discovery) and rows saved before states existed. |
 | **Scan probe** | TCP | A packet with flags no real connection uses: NULL (no flags), FIN, XMAS (FIN+PSH+URG), SYN+FIN. | Recognised from the TCP flags. Raised as a warning (orange). |
-| **Port Scan** | any | One address touched many different ports in a short time. | A detection over many packets; Settings ▸ Alerts sets the number of ports and the window. |
-| **Flood** | any | Too many attempts per second. | A detection over many packets; Settings ▸ Alerts sets the threshold. |
-| **Blocked** | any | The macOS application firewall dropped the connection before any app saw it. | Read from the firewall log. |
+| **Port Scan** | any | One address touched many different ports in a short time. | A detection over many packets; Settings ▸ Alerts sets the number of ports and the window. **Not active yet: only Simulate shows it.** |
+| **Flood** | any | Too many attempts per second. | A detection over many packets; Settings ▸ Alerts sets the threshold. **Not active yet: only Simulate shows it.** |
+| **Blocked** | any | The macOS application firewall dropped the connection before any app saw it. | Read from the firewall log. **Not active yet: only Simulate shows it.** |
 
 Each of those situations is a notification of its own, listed per module in Settings ▸ Notifications:
 
@@ -88,6 +88,8 @@ Each of those situations is a notification of its own, listed per module in Sett
 | UDP | Connection Accepted, Connection Rejected, No Response |
 | ICMP | Ping Answered (Accepted), Ping Unanswered (No response), ICMP Message (informational: errors, redirects, router and neighbor discovery) |
 | Detections | Port Scan, Connection Flood, Blocked by the Firewall |
+
+The three Detections are not connected to live traffic yet (planned for 2.0): their settings and icons exist, and only **Simulate** and **Preview** show them.
 
 ### Notification model
 
