@@ -49,6 +49,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         apply(model.iconMode)
         if model.iconMode.retreatsOnClose { NSApp.setActivationPolicy(.accessory) }
         Task { await model.bootstrap() }
+        // Launched into the regular policy while already active: the menu bar can ignore
+        // clicks until the app has really been re-activated.
+        if NSApp.activationPolicy() == .regular { activateReliably() }
         // The SwiftUI window is created at launch; keep it invisible (and out
         // of the way) until the user asks for it.
         hideLaunchWindow()
@@ -126,7 +129,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // cycle: drop the focus for an instant, then take it back.
         let cameFromBackground = !NSApp.isActive || NSApp.isHidden || mainWindow?.isKeyWindow != true
         guard cameFromBackground else { bringForward(); return }
-        NSApp.deactivate()   // gives the focus back to whatever was in front, raising nothing new
+        // The Dock has no windows, so nothing gets raised while it holds the focus.
+        if let dock = NSRunningApplication.runningApplications(
+            withBundleIdentifier: "com.apple.dock").first {
+            dock.activate()
+        } else {
+            NSApp.deactivate()
+        }
         Task { @MainActor in
             // After deactivating, "inactive" is true, so polling until it is active again is valid.
             for _ in 0..<20 {
