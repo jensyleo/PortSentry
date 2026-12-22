@@ -333,3 +333,5 @@ S. Table colors
  I5. Unplug the adapter: no errors in /var/log/portsentryd.log, the other interfaces keep working.
  I6. With the old helper still installed the list shows no state ("..."), and Update... in Capture is offered.
  I7. General > Network interfaces > "The default route": only the primary interface (marked Default route) says Capturing, the others Off; switch Wi-Fi off with Ethernet plugged: capture follows the new primary within seconds.
+ C1. Settings > Notifications > Simulate: Accepted banner has a green outline, Rejected red, No response gray, Scan Probe orange.
+ C2. Settings > Appearance > Banner styles: change the colour of "Connected" (accepted) or switch it off: the next accepted banner follows it.

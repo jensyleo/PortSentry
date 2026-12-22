@@ -53,6 +53,7 @@ final class AlertCenter {
             delivery: delivery
         )
         applyFirstRunSeverityStyles()
+        applyStateColors()
         silenceEverything()
         observeAppearance()
         observeIcons()
@@ -71,6 +72,24 @@ final class AlertCenter {
             .attention: BannerSeverityStyle(accent: [0.95, 0.6, 0.1], sound: BannerSound.none),
             .critical: BannerSeverityStyle(accent: [0.85, 0.15, 0.15], sound: BannerSound.none, staysUntilDismissed: true),
         ]
+    }
+
+    /// Banner outlines by state, once: accepted green, rejected red, no response and
+    /// informational gray (warnings and critical keep theirs). Anything already set in
+    /// Settings ▸ Appearance ▸ Banner styles is left alone; each colour can be changed or
+    /// switched off there.
+    private func applyStateColors() {
+        let key = "PortSentry.Appearance.stateColorsApplied"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        UserDefaults.standard.set(true, forKey: key)
+        let colors: [BannerSeverity: [Double]] = [
+            .connected: [0.2, 0.72, 0.4],
+            .gone: [0.93, 0.3, 0.36],
+            .info: [0.62, 0.62, 0.66],
+        ]
+        for (severity, accent) in colors where appearance.appearance.severityStyles[severity] == nil {
+            appearance.appearance.severityStyles[severity] = BannerSeverityStyle(accent: accent, sound: BannerSound.none)
+        }
     }
 
     /// Port Sentry makes no sound. Once, clears every sound an earlier version or the user
@@ -114,7 +133,7 @@ final class AlertCenter {
             title: title,
             body: body,
             icon: icon,
-            iconBadge: emphasis ?? event.kind.badge,
+            iconBadge: emphasis ?? event.emphasis ?? event.kind.badge,
             priority: event == .tcpScanProbe || emphasis == .critical ? .high : .normal,
             onInteraction: onInteraction
         )

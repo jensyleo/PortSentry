@@ -474,7 +474,7 @@ final class AppModel {
         switch event.severity {
         case .critical: return .critical
         case .warning: return .warning
-        case .info: return NotificationKind.of(event) == .scanProbe ? .warning : nil
+        case .info: return NotificationKind.of(event) == .scanProbe ? .warning : NoticeEvent.of(event).emphasis
         }
     }
 

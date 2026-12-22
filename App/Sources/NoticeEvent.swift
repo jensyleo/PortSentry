@@ -81,6 +81,17 @@ enum NoticeEvent: String, CaseIterable, Identifiable {
     /// Whether the notice shows the green (accepted) or the red artwork.
     var accepted: Bool { self == .tcpAccepted || self == .udpAccepted || self == .icmpAccepted }
     var informational: Bool { self == .icmpInformational }
+    /// How the banner is marked, which picks its outline colour (Settings ▸ Appearance ▸
+    /// Banner styles): accepted green, rejected red, warnings orange, the rest gray.
+    var emphasis: IconBadge? {
+        switch self {
+        case .tcpAccepted, .udpAccepted, .icmpAccepted: return .positive
+        case .tcpRejected, .udpRejected, .detectionBlocked: return .negative
+        case .tcpScanProbe, .detectionPortScan, .detectionFlood: return .warning
+        case .tcpNoResponse, .udpNoResponse, .icmpNoResponse, .icmpInformational: return nil
+        }
+    }
+
     var kind: NotificationKind { self == .tcpScanProbe ? .scanProbe : .connection }
 
     /// The symbol used where there is no artwork, or the artwork is replaced.
