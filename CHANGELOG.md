@@ -4,7 +4,7 @@ All notable changes to **PortSentry**. Format based on
 [Keep a Changelog](https://keepachangelog.com/); this project follows
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.4.0] - 2026-12-21
 
 ### Added
 - Settings ▸ Notifications: a Profiles picker (Minimal, Recommended, All, Custom); a fourth module, Detections, with Port Scan, Connection Flood and Blocked by the Firewall as notifications of their own; the notification fields are chosen per module (ports, service and process are not offered for ICMP, TCP flags only for TCP); the module's own icon can be changed; the ICMP module lists the types that can notify (the same list as Settings ▸ Capture); the pencil in Settings ▸ Preview jumps to that notification's icon and highlights it; the Settings window can be resized.
