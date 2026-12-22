@@ -114,19 +114,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// policy: the app's menu bar then appears but belongs to a non-active app, so its
     /// menus do not open. Asking again a moment later, until it is active, fixes that.
     private func activateReliably() {
-        NSApp.activate(ignoringOtherApps: true)
+        func bringForward() {
+            NSApp.activate(ignoringOtherApps: true)
+            NSRunningApplication.current.activate(options: [.activateAllWindows])
+            if let window = NSApp.keyWindow ?? NSApp.windows.first(where: { $0.title == "Port Sentry" }),
+               window.isVisible {
+                window.makeKeyAndOrderFront(nil)
+            }
+            NSApp.mainMenu?.update()   // after a policy switch the menu bar can stay inert
+        }
+        bringForward()
+        // Repeat even if the app already reports itself active: menus can stay
+        // unresponsive in that state until the policy switch has settled.
         Task { @MainActor in
-            for attempt in 0..<24 {
-                if NSApp.isActive { return }
-                try? await Task.sleep(for: .milliseconds(50))
-                NSApp.activate(ignoringOtherApps: true)
-                NSRunningApplication.current.activate(options: [.activateAllWindows])
-                // Last resort: ask the system to "open" this app, which it treats as a launch
-                // request and activates it.
-                if attempt == 12 {
-                    let config = NSWorkspace.OpenConfiguration(); config.activates = true
-                    _ = try? await NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: config)
-                }
+            for ms in [80, 250, 600] {
+                try? await Task.sleep(for: .milliseconds(ms))
+                bringForward()
             }
         }
     }
