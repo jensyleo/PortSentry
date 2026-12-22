@@ -123,18 +123,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         // Coming back from the background the system can consider the app active while
         // its menu bar ignores clicks (⌘Tab away and back cured it). Reproduce that
-        // cycle: hand the focus to the Finder for an instant, then take it back.
+        // cycle: drop the focus for an instant, then take it back.
         let cameFromBackground = !NSApp.isActive || NSApp.isHidden || mainWindow?.isKeyWindow != true
-        guard cameFromBackground,
-              let finder = NSRunningApplication.runningApplications(
-                withBundleIdentifier: "com.apple.finder").first else {
-            bringForward(); return
-        }
-        finder.activate()
+        guard cameFromBackground else { bringForward(); return }
+        NSApp.deactivate()   // gives the focus back to whatever was in front, raising nothing new
         Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(120))
-            bringForward()
-            try? await Task.sleep(for: .milliseconds(250))
+            // After deactivating, "inactive" is true, so polling until it is active again is valid.
+            for _ in 0..<20 {
+                try? await Task.sleep(for: .milliseconds(100))
+                bringForward()
+                if NSApp.isActive { break }
+            }
+            try? await Task.sleep(for: .milliseconds(200))
             bringForward()
         }
     }
