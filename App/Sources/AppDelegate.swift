@@ -109,6 +109,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: - Window
 
+    /// Becomes the active app even right after leaving the background (accessory) mode.
+    /// macOS ignores an activation requested in the same turn as the switch to the regular
+    /// policy: the app's menu bar then appears but belongs to a non-active app, so its
+    /// menus do not open. Asking again a moment later, until it is active, fixes that.
+    private func activateReliably() {
+        NSApp.activate(ignoringOtherApps: true)
+        Task { @MainActor in
+            for attempt in 0..<24 {
+                if NSApp.isActive { return }
+                try? await Task.sleep(for: .milliseconds(50))
+                NSApp.activate(ignoringOtherApps: true)
+                NSRunningApplication.current.activate(options: [.activateAllWindows])
+                // Last resort: ask the system to "open" this app, which it treats as a launch
+                // request and activates it.
+                if attempt == 12 {
+                    let config = NSWorkspace.OpenConfiguration(); config.activates = true
+                    _ = try? await NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: config)
+                }
+            }
+        }
+    }
+
     private var mainWindow: NSWindow? {
         NSApp.windows.first { $0.title == "Port Sentry" }
     }
@@ -133,7 +155,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         mainWindowShown = true
         NSApp.setActivationPolicy(.regular)   // so the window has focus and a menu
         NSApp.unhide(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        activateReliably()
         if let window = mainWindow {
             window.alphaValue = 1
             window.makeKeyAndOrderFront(nil)
@@ -193,7 +215,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc private func menuSettings() {
         NSApp.setActivationPolicy(.regular)
-        NSApp.activate(ignoringOtherApps: true)
+        activateReliably()
         if let open = model.openSettingsWindow {
             open()
         } else {
@@ -205,7 +227,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func menuHelp() { openAuxiliary("help") }
     private func openAuxiliary(_ id: String) {
         NSApp.setActivationPolicy(.regular)
-        NSApp.activate(ignoringOtherApps: true)
+        activateReliably()
         model.openAuxiliaryWindow?(id)
     }
     @objc private func menuUninstallApp() {
