@@ -4,6 +4,14 @@ All notable changes to **PortSentry**. Format based on
 [Keep a Changelog](https://keepachangelog.com/); this project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- A complete test suite, documented in the README (*Testing*): 110 core tests (classification, ICMP kinds, configuration, event store and interface selection on top of the parser, tracker, detection and IPC ones), 8 app tests for the notification model (icons, profiles, outline colours, fields), `Scripts/run-tests.sh`, and live-traffic scenarios run from a second Mac (`Scripts/live-traffic.sh`, `Scripts/verify-live.sh`).
+
+### Fixed
+- The app's menus did not open after the window was shown from the background: macOS ignored the activation requested in the same turn as the switch out of background mode, so the menu bar belonged to an inactive app. The app now keeps asking until it is active.
+
 ## [1.4.0] - 2026-12-21
 
 ### Added

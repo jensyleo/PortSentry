@@ -197,14 +197,6 @@ the Mac App Store**.
 
 ## Build & test
 
-Core (headless, no Xcode needed):
-
-```bash
-cd PortSentryCore
-swift test                 # 59 tests: parser · IPC round-trip · detection · honeypot ·
-                            # enrichment (service/IP category) · IP matcher
-```
-
 App (SwiftUI):
 
 ```bash
@@ -212,6 +204,47 @@ xcodegen generate          # brew install xcodegen  (only if project.yml was edi
 xcodebuild -project PortSentry.xcodeproj -scheme PortSentry -configuration Debug build
 # or just open PortSentry.xcodeproj in Xcode and Run.
 ```
+
+## Testing
+
+Port Sentry has three layers of tests. The first two are automatic; the third needs a second
+machine because a Mac never captures its own traffic.
+
+| Layer | What it covers | How to run |
+|---|---|---|
+| **Core tests** (`PortSentryCore/Tests`, Swift Testing, 110+ tests) | Packet parser (TCP flags, scan probes, UDP request/reply heuristic, ICMP/ICMPv6, IPv4/IPv6), handshake and UDP/ICMP state tracker (accepted / rejected / no response), detection engine, IP classification and broadcast/multicast filters, ICMP kinds, configuration (including old saved settings), SQLite event store, exporter, IPC between daemon and app, capture-interface selection (candidates, default route, chosen list), notification rules and gate | `cd PortSentryCore && swift test` |
+| **App tests** (`App/Tests`, target `PortSentryTests`) | The notification model: every notification maps back from its sample, has text and its own icon asset, profiles select the documented sets, outline colour per state, which fields each module can show and how saved field lists are merged | `xcodebuild -project PortSentry.xcodeproj -scheme PortSentry test` |
+| **Live traffic** (`Scripts/live-traffic.sh` + `verify-live.sh`) | The whole chain with real packets: accepted and rejected TCP, NULL / FIN / XMAS scan probes, rejected UDP, ping, informational ICMP | see below |
+
+Everything automatic in one go (quits and relaunches a running Port Sentry, because the app
+tests use the app as host and only one instance may run):
+
+```bash
+Scripts/run-tests.sh                 # core + app tests
+Scripts/run-tests.sh --release       # also a Release build, version = project.yml, CHANGELOG entry
+Scripts/run-tests.sh --core-only     # headless, no Xcode needed
+```
+
+**Live traffic.** On the Mac running Port Sentry (helper installed, monitoring on) start a
+listener, e.g. `nc -l 8000`. From **another Mac** on the same network (`brew install nmap`):
+
+```bash
+Scripts/live-traffic.sh <ip-of-the-Port-Sentry-Mac> [open-port] [closed-port] [closed-udp-port]
+# prints "start-epoch: N" and runs scenarios T01–T10 with a pause between them
+```
+
+Back on the Port Sentry Mac:
+
+```bash
+Scripts/verify-live.sh <ip-of-the-other-Mac> <start-epoch> [open-port] [closed-port] [closed-udp-port]
+# queries the event database and prints PASS / FAIL / SKIP for each scenario
+```
+
+The port-scan and flood scenarios (T09, T10) report SKIP: the detection engine is not part
+of the live pipeline yet (see `ROADMAP-2.0.txt`).
+
+`pscapture` (`swift run pscapture`, or `sudo .build/debug/pscapture --all`) prints what the
+capture sees, packet by packet, which helps when a live scenario does not show up.
 
 ## Install the capture helper (required, once)
 
@@ -295,9 +328,10 @@ including over the internet for public IPs.
 
 ## Manual test plan
 
-[`TESTING.txt`](TESTING.txt) lists the hands-on checks for Phase 1 (inbound TCP
-detection, things that must *not* be reported, notifications, filters, export,
-helper lifecycle and security spot checks).
+[`TESTING.txt`](TESTING.txt) lists the hands-on checks (inbound TCP / UDP / ICMP
+detection, things that must *not* be reported, notifications and icons, interfaces,
+filters, export, helper lifecycle and security spot checks), plus the numbering of the
+automated and live scenarios described under *Testing* above.
 
 ## Third-party
 
